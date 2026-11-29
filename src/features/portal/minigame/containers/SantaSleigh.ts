@@ -5,7 +5,7 @@ interface Props {
   x: number;
   y: number;
   scene: Scene;
-  endX?: number; 
+  endX?: number;
   duration?: number;
   loop?: boolean;
   delay?: number;
@@ -19,7 +19,7 @@ export class SantaSleigh extends Phaser.GameObjects.Sprite {
   private duration: number;
   private loop: boolean;
   private tween?: Phaser.Tweens.Tween;
-  private delay: number; 
+  private delay: number;
   private repeatDelay: number;
   private startX?: number;
   private moving = false;
@@ -47,19 +47,33 @@ export class SantaSleigh extends Phaser.GameObjects.Sprite {
     scene.add.existing(this);
   }
 
-    public get isMoving() {
-        return this.moving;
-    }
+  public get isMoving() {
+    return this.moving;
+  }
 
   public start() {
     if (this.tween) return;
-    this.startX = this.x; 
+    this.startX = this.x;
     this.run(this.delay);
+    this.spriteAnim();
+  }
+
+  private spriteAnim() {
+    this.scene.anims.create({
+      key: "sleigh_fly",
+      frames: this.scene.anims.generateFrameNumbers("santa_sleigh", {
+        start: 0,
+        end: 4,
+      }),
+      frameRate: 10,
+      repeat: -1,
+    });
+    this.play("sleigh_fly");
   }
 
   private run(delay: number) {
-    this.setVisible(false); 
-    this.x = this.startX as number; 
+    this.setVisible(false);
+    this.x = this.startX as number;
 
     this.tween = this.scene.tweens.add({
       targets: this,
@@ -67,9 +81,12 @@ export class SantaSleigh extends Phaser.GameObjects.Sprite {
       duration: this.duration,
       ease: "Linear",
       delay,
-      onStart: () => {this.setVisible(true); this.moving = true},
+      onStart: () => {
+        this.setVisible(true);
+        this.moving = true;
+      },
       onComplete: () => {
-        this.setVisible(false); 
+        this.setVisible(false);
         this.moving = false;
         if (this.loop) this.run(this.repeatDelay);
       },
