@@ -38,7 +38,7 @@ export class Scene extends BaseScene {
   private puzzleOpen = false;
   private puzzleCount = 0;
   private nextPuzzleScore = 0;
-  private readonly POINTS_PER_PUZZLE = 5;
+  private readonly POINTS_PER_PUZZLE = 4;
 
   puzzleTypes!: PuzzleName[];
   sceneId: SceneId = PORTAL_NAME;
@@ -71,8 +71,32 @@ export class Scene extends BaseScene {
     super.preload();
 
     // Minigame assets
-    this.load.image("santa_sleigh", "/world/portal/images/Xmas_Boat_21.webp");
+    this.load.image("santa", "/world/portal/images/Xmas_Boat_21.webp");
     this.load.image("present", "/world/portal/images/SudokuPresent.webp");
+    this.load.image(
+      "falling_gift1",
+      "/world/portal/images/falling_gifts_blue.webp",
+    );
+    this.load.image(
+      "falling_gift2",
+      "/world/portal/images/falling_gifts_red.webp",
+    );
+    this.load.image(
+      "falling_gift3",
+      "/world/portal/images/falling_gifts_green.webp",
+    );
+    this.load.image(
+      "falling_gift4",
+      "/world/portal/images/falling_gifts_yellow.webp",
+    );
+    this.load.spritesheet(
+      "santa_sleigh",
+      "/world/portal/images/sleigh_spritesheet.webp",
+      {
+        frameWidth: 55,
+        frameHeight: 29,
+      },
+    );
     // Music
     // Background
     this.load.audio(
