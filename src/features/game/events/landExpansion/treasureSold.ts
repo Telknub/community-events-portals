@@ -1,12 +1,12 @@
 import Decimal from "decimal.js-light";
 import { isCollectibleBuilt } from "features/game/lib/collectibleBuilt";
-import { EXOTIC_CROPS, ExoticCropName } from "features/game/types/beans";
+import { EXOTIC_CROPS, type ExoticCropName } from "features/game/types/beans";
 import { trackFarmActivity } from "features/game/types/farmActivity";
-import { BoostName, GameState } from "features/game/types/game";
+import type { BoostName, GameState } from "features/game/types/game";
 import {
-  SellableTreasure,
-  BeachBountyTreasure,
-  SELLABLE_TREASURE,
+  type SellableTreasure,
+  type BeachBountyTreasure,
+  SELLABLE_TREASURES,
 } from "features/game/types/treasure";
 import { isExoticCrop } from "features/game/types/crops";
 import { produce } from "immer";
@@ -28,19 +28,19 @@ type Options = {
 export const getSellPrice = (
   item: SellableTreasure,
   game: GameState,
-): { price: number; boostsUsed: BoostName[] } => {
+): { price: number; boostsUsed: { name: BoostName; value: string }[] } => {
   const sellPrice = item.sellPrice;
   let price = sellPrice;
-  const boostsUsed: BoostName[] = [];
+  const boostsUsed: { name: BoostName; value: string }[] = [];
 
   if (isCollectibleBuilt({ name: "Treasure Map", game })) {
     price += sellPrice * 0.2;
-    boostsUsed.push("Treasure Map");
+    boostsUsed.push({ name: "Treasure Map", value: "+20%" });
   }
 
   if (isCollectibleBuilt({ name: "Camel", game })) {
     price += sellPrice * 0.3;
-    boostsUsed.push("Camel");
+    boostsUsed.push({ name: "Camel", value: "+30%" });
   }
 
   return { price, boostsUsed };
@@ -56,12 +56,12 @@ export function sellTreasure({ state, action }: Options) {
       throw new Error("You do not have a Bumpkin");
     }
 
-    const SELLABLES = { ...SELLABLE_TREASURE, ...EXOTIC_CROPS };
+    const SELLABLES = { ...SELLABLE_TREASURES, ...EXOTIC_CROPS };
     if (!(item in SELLABLES)) {
       throw new Error("Not for sale");
     }
 
-    if (!new Decimal(amount).isInteger()) {
+    if (!new Decimal(amount).isInteger() || amount <= 0) {
       throw new Error("Invalid amount");
     }
 

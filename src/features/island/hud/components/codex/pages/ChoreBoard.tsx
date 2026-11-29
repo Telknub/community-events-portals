@@ -6,30 +6,39 @@ import { DynamicNFT } from "features/bumpkins/components/DynamicNFT";
 import { PIXEL_SCALE } from "features/game/lib/constants";
 import { weekResetsAt } from "features/game/lib/factions";
 import { ITEM_IDS } from "features/game/types/bumpkin";
-import { getKeys } from "features/game/types/decorations";
+import { getKeys } from "lib/object";
 
 import { TimerDisplay } from "features/retreat/components/auctioneer/AuctionDetails";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
-import { NPC_WEARABLES, NPCName } from "lib/npcs";
+import { NPC_WEARABLES, type NPCName } from "lib/npcs";
 import { getImageUrl } from "lib/utils/getImageURLS";
 import { useCountdown } from "lib/utils/hooks/useCountdown";
-import React, { useContext, useState } from "react";
+import React, { useContext, useRef, useState } from "react";
+import chapterPoints from "assets/icons/red_medal_short.webp";
 
-import { getChapterTicket } from "features/game/types/chapters";
+import {
+  getChapterTicket,
+  getCurrentChapter,
+} from "features/game/types/chapters";
 import { ITEM_DETAILS } from "features/game/types/images";
 import {
   getChoreProgress,
   NPC_CHORE_UNLOCKS,
   NPC_CHORES,
-  NpcChore,
+  type NpcChore,
 } from "features/game/types/choreBoard";
 import { NPCIcon } from "features/island/bumpkin/components/NPC";
 import { ResizableBar } from "components/ui/ProgressBar";
 import { Button } from "components/ui/Button";
-import { getBumpkinLevel } from "features/game/lib/level";
+import {
+  getAscensionLevel,
+  meetsLevelRequirement,
+} from "features/game/lib/level";
 import lockIcon from "assets/icons/lock.png";
+import chest from "assets/icons/chest.png";
+import { SquareIcon } from "components/ui/SquareIcon";
 
-import { GameState, InventoryItemName } from "features/game/types/game";
+import type { GameState, InventoryItemName } from "features/game/types/game";
 import { CHORE_DETAILS } from "../lib/choreDetails";
 import { generateChoreRewards } from "features/game/events/landExpansion/completeNPCChore";
 import { CHORE_DIALOGUES } from "features/game/types/stories";
@@ -37,6 +46,9 @@ import { isMobile } from "mobile-device-detect";
 import { Context } from "features/game/GameProvider";
 import { formatNumber } from "lib/utils/formatNumber";
 import { useNow } from "lib/utils/hooks/useNow";
+import { pixelVibrantBorderStyle } from "features/game/lib/style";
+import { getChapterTaskPoints } from "features/game/types/tracks";
+import { BoostsDisplay } from "components/ui/layouts/BoostsDisplay";
 
 interface Props {
   state: GameState;
@@ -47,12 +59,21 @@ export const ChoreBoard: React.FC<Props> = ({ state }) => {
   const { t } = useAppTranslation();
   const now = useNow();
 
-  const [selectedId, setSelectedId] = useState<NPCName>();
-
   const { choreBoard, bumpkin } = state;
   const { chores } = choreBoard;
 
+  const [selectedId, setSelectedId] = useState<NPCName | undefined>(() => {
+    if (isMobile) {
+      return undefined;
+    }
+    return getKeys(chores)[0];
+  });
+
   const end = useCountdown(weekResetsAt());
+  const ascension = getAscensionLevel({
+    experience: bumpkin.experience ?? 0,
+    ascensionLevel: state.island.ascensionLevel ?? 0,
+  });
 
   const previewNpc = selectedId ?? getKeys(chores)[0];
   const previewChore = chores[previewNpc];
@@ -63,12 +84,16 @@ export const ChoreBoard: React.FC<Props> = ({ state }) => {
   const dayOfWeek = new Date().getDate();
   const dialogue = messages?.[dayOfWeek % messages.length];
 
-  const level = getBumpkinLevel(bumpkin.experience ?? 0);
-
   const nextUnlock = getKeys(NPC_CHORE_UNLOCKS)
     .filter((name) => name in chores)
     .sort((a, b) => (NPC_CHORE_UNLOCKS[a] > NPC_CHORE_UNLOCKS[b] ? 1 : -1))
-    .find((npc) => level < (NPC_CHORE_UNLOCKS?.[npc] ?? 0));
+    .find(
+      (npc) =>
+        !meetsLevelRequirement(ascension, {
+          ascension: 0,
+          level: NPC_CHORE_UNLOCKS?.[npc] ?? 0,
+        }),
+    );
 
   const handleCompleteChore = (npcName: NPCName) => {
     gameService.send({
@@ -77,11 +102,21 @@ export const ChoreBoard: React.FC<Props> = ({ state }) => {
     });
   };
 
-  const unlockedChores = getKeys(chores).filter(
-    (npc) => level >= NPC_CHORE_UNLOCKS[npc as NPCName],
+  const unlockedChores = getKeys(chores).filter((npc) =>
+    meetsLevelRequirement(ascension, {
+      ascension: 0,
+      level: NPC_CHORE_UNLOCKS[npc as NPCName],
+    }),
   );
-
   const chapterTicket = getChapterTicket(now);
+  const chapter = getCurrentChapter(now);
+
+  const { items: rewards } = generateChoreRewards({
+    game: state,
+    chore: previewChore as NpcChore,
+    now: new Date(),
+  });
+  const tickets = rewards[chapterTicket] ?? 0;
 
   return (
     <div className="flex md:flex-row flex-col-reverse md:mr-1 items-start h-full">
@@ -124,120 +159,154 @@ export const ChoreBoard: React.FC<Props> = ({ state }) => {
         </div>
       </InnerPanel>
       {previewChore && (
-        <InnerPanel
-          className={classNames(
-            "md:ml-1 md:flex md:flex-col items-center flex-1 relative h-auto w-full",
-            {
-              hidden: !selectedId,
-            },
-          )}
+        <div
+          className={classNames("md:ml-1  flex-1 relative h-auto w-full", {
+            hidden: !selectedId,
+          })}
         >
-          <img
-            src={SUNNYSIDE.icons.arrow_left}
+          <InnerPanel
             className={classNames(
-              "absolute top-2 left-2 cursor-pointer md:hidden z-10",
-              {
-                hidden: !selectedId,
-                block: !!selectedId,
-              },
+              " md:flex md:flex-col items-center  relative",
             )}
-            style={{ width: `${PIXEL_SCALE * 11}px` }}
-            onClick={() => setSelectedId(undefined)}
-          />
-          <div
-            className="mb-1 mx-auto w-full col-start-1 row-start-1 overflow-hidden z-0 rounded-lg relative"
-            style={{
-              height: `${PIXEL_SCALE * 50}px`,
-              background:
-                "linear-gradient(0deg, rgba(4,159,224,1) 0%, rgba(31,109,213,1) 100%)",
-            }}
           >
-            <p
-              className="z-10 absolute bottom-1 right-1.5 capitalize text-xs"
-              style={{
-                background: "#ffffffaf",
-                padding: "2px",
-                borderRadius: "3px",
-              }}
-            >
-              {selectedId}
-            </p>
-
+            <img
+              src={SUNNYSIDE.icons.arrow_left}
+              className={classNames(
+                "absolute top-2 left-2 cursor-pointer md:hidden z-10",
+                {
+                  hidden: !selectedId,
+                  block: !!selectedId,
+                },
+              )}
+              style={{ width: `${PIXEL_SCALE * 11}px` }}
+              onClick={() => setSelectedId(undefined)}
+            />
             <div
-              className="absolute -inset-2 bg-repeat"
+              className="mb-1 mx-auto w-full col-start-1 row-start-1 overflow-hidden z-0 rounded-lg relative"
               style={{
                 height: `${PIXEL_SCALE * 50}px`,
-                backgroundImage: `url(${SUNNYSIDE.ui.heartBg})`,
-                backgroundSize: `${32 * PIXEL_SCALE}px`,
+                background:
+                  "linear-gradient(0deg, rgba(4,159,224,1) 0%, rgba(31,109,213,1) 100%)",
               }}
-            />
-
-            <div
-              className="absolute -inset-2 bg-repeat"
-              style={{
-                height: `${PIXEL_SCALE * 80}px`,
-                backgroundImage: `url(${getImageUrl(ITEM_IDS[NPC_WEARABLES[previewNpc].background!])})`,
-                backgroundSize: "100%",
-              }}
-            />
-            <div key={selectedId} className="w-9/12 md:w-full md:-ml-8">
-              <DynamicNFT
-                key={selectedId}
-                bumpkinParts={NPC_WEARABLES[previewNpc]}
-              />
-            </div>
-          </div>
-
-          <div className="flex-1 space-y-2 p-1 w-full">
-            {dialogue && <p className="text-xs">{dialogue}</p>}
-
-            <div className="text-xs flex justify-between flex-wrap items-center mb-2">
-              <Label type="default">
-                {CHORE_DETAILS[previewChore.name].description}
-              </Label>
-              <p>{`${formatNumber(
-                Math.min(
-                  getChoreProgress({
-                    chore: previewChore,
-                    game: state,
-                  }),
-                  NPC_CHORES[previewChore.name].requirement,
-                ),
-              )}/${NPC_CHORES[previewChore.name].requirement}`}</p>
-            </div>
-
-            {!previewChore.completedAt && (
-              <Button
-                className="h-12 relative !mt-4"
-                disabled={
-                  !!previewChore.completedAt ||
-                  getChoreProgress({
-                    chore: previewChore,
-                    game: state,
-                  }) < NPC_CHORES[previewChore.name].requirement
-                }
-                onClick={() => {
-                  handleCompleteChore(previewNpc);
-                  if (isMobile) {
-                    setSelectedId(undefined);
-                  }
+            >
+              <p
+                className="z-10 absolute bottom-1 right-1.5 capitalize text-xs"
+                style={{
+                  background: "#ffffffaf",
+                  padding: "2px",
+                  borderRadius: "3px",
                 }}
               >
-                {t("chores.complete")}
-                <div className="flex absolute right-0 -top-5">
-                  <ChoreRewardLabel chore={previewChore} state={state} />
-                </div>
-              </Button>
-            )}
+                {selectedId}
+              </p>
 
-            {previewChore.completedAt && (
-              <div className="flex items-center">
-                <img src={SUNNYSIDE.icons.confirm} className="mr-2 h-6" />
-                <p className="text-sm">{t("chores.completed")}</p>
+              <div
+                className="absolute -inset-2 bg-repeat"
+                style={{
+                  height: `${PIXEL_SCALE * 50}px`,
+                  backgroundImage: `url(${SUNNYSIDE.ui.heartBg})`,
+                  backgroundSize: `${32 * PIXEL_SCALE}px`,
+                }}
+              />
+
+              <div
+                className="absolute -inset-2 bg-repeat"
+                style={{
+                  height: `${PIXEL_SCALE * 80}px`,
+                  backgroundImage: `url(${getImageUrl(ITEM_IDS[NPC_WEARABLES[previewNpc].background!])})`,
+                  backgroundSize: "100%",
+                }}
+              />
+              <div key={selectedId} className="w-9/12 md:w-full md:-ml-8">
+                <DynamicNFT
+                  key={selectedId}
+                  bumpkinParts={NPC_WEARABLES[previewNpc]}
+                />
               </div>
-            )}
-          </div>
-        </InnerPanel>
+            </div>
+
+            <div className="flex-1 space-y-2 p-1 w-full">
+              {dialogue && <p className="text-xs">{dialogue}</p>}
+
+              <div className="text-xs flex justify-between flex-wrap items-center mb-2">
+                <Label type="default">
+                  {CHORE_DETAILS[previewChore.name].description}
+                </Label>
+                <p>{`${formatNumber(
+                  Math.min(
+                    getChoreProgress({
+                      chore: previewChore,
+                      game: state,
+                    }),
+                    NPC_CHORES[previewChore.name].requirement,
+                  ),
+                )}/${NPC_CHORES[previewChore.name].requirement}`}</p>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <div className="flex items-center">
+                  <SquareIcon icon={chest} width={7} />
+                  <span className="text-xs ml-1">{t("reward")}</span>
+                </div>
+                <div className="ml-auto">
+                  <ChoreRewardLabel
+                    key={previewChore.name}
+                    chore={previewChore}
+                    state={state}
+                    showName
+                    interactive
+                  />
+                </div>
+              </div>
+
+              {!previewChore.completedAt && (
+                <Button
+                  className="h-12 relative !mt-2"
+                  disabled={
+                    !!previewChore.completedAt ||
+                    getChoreProgress({
+                      chore: previewChore,
+                      game: state,
+                    }) < NPC_CHORES[previewChore.name].requirement
+                  }
+                  onClick={() => {
+                    handleCompleteChore(previewNpc);
+                    if (isMobile) {
+                      setSelectedId(undefined);
+                    }
+                  }}
+                >
+                  {t("chores.complete")}
+                </Button>
+              )}
+
+              {previewChore.completedAt && (
+                <div className="flex items-center">
+                  <img src={SUNNYSIDE.icons.confirm} className="mr-2 h-6" />
+                  <p className="text-sm">{t("chores.completed")}</p>
+                </div>
+              )}
+            </div>
+          </InnerPanel>
+
+          {!!tickets && (
+            <div
+              className={classNames(
+                `w-full items-center flex  text-xs p-1 pr-4 mt-1 relative`,
+              )}
+              style={{
+                background: "#b65389",
+                color: "#ffffff",
+                ...pixelVibrantBorderStyle,
+              }}
+            >
+              <img src={chapterPoints} className="h-4 mr-2" />
+              <p className="text-xs">
+                {`+${getChapterTaskPoints({ task: "chore", points: tickets })} ${chapter} points`}
+              </p>
+            </div>
+          )}
+        </div>
       )}
     </div>
   );
@@ -358,22 +427,79 @@ export const LockedChoreCard: React.FC<{
   );
 };
 
+/**
+ * A chore's reward. Cards show it compactly (with a lightning icon when boosted);
+ * the detail panel passes `interactive` so clicking it opens the boosts
+ * breakdown there, where it doesn't cover the chore grid.
+ */
 export const ChoreRewardLabel: React.FC<{
   chore: NpcChore;
   state: GameState;
-}> = ({ chore, state }) => {
+  /** Show the reward item's name next to the amount. */
+  showName?: boolean;
+  /** Open the boosts breakdown on click. */
+  interactive?: boolean;
+}> = ({ chore, state, showName = false, interactive = false }) => {
   const now = useNow();
   const ticket = getChapterTicket(now);
+  const [showBoosts, setShowBoosts] = useState(false);
+  const boostsAnchorRef = useRef<HTMLDivElement>(null);
 
   if (chore.reward.items[ticket]) {
+    const { items, boostsUsed } = generateChoreRewards({
+      game: state,
+      chore,
+      now: new Date(),
+    });
+    const isBoosted = boostsUsed.length > 0;
+    const canOpenBoosts = interactive && isBoosted;
+    const amount = items[ticket] ?? 0;
+
     return (
-      <Label type={"warning"} icon={ITEM_DETAILS[ticket].image}>
-        {generateChoreRewards({
-          game: state,
-          chore,
-          now: new Date(),
-        })[ticket] ?? 0}
-      </Label>
+      <div
+        ref={boostsAnchorRef}
+        className={classNames("relative", {
+          "cursor-pointer": canOpenBoosts,
+        })}
+        role={canOpenBoosts ? "button" : undefined}
+        tabIndex={canOpenBoosts ? 0 : undefined}
+        aria-expanded={canOpenBoosts ? showBoosts : undefined}
+        onClick={(e) => {
+          if (!canOpenBoosts) return;
+          e.stopPropagation();
+          setShowBoosts((prev) => !prev);
+        }}
+        onKeyDown={(e) => {
+          if (!canOpenBoosts || (e.key !== "Enter" && e.key !== " ")) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setShowBoosts((prev) => !prev);
+        }}
+      >
+        <Label
+          type={"warning"}
+          icon={ITEM_DETAILS[ticket].image}
+          secondaryIcon={isBoosted ? SUNNYSIDE.icons.lightning : undefined}
+          className="whitespace-nowrap"
+        >
+          {showName ? `${amount} ${ticket}` : amount}
+        </Label>
+        {canOpenBoosts && showBoosts && (
+          <BoostsDisplay
+            boosts={boostsUsed}
+            base={{
+              value: `${chore.reward.items[ticket] ?? 0}`,
+              icon: ITEM_DETAILS[ticket].image,
+            }}
+            show={showBoosts}
+            state={state}
+            onClick={() => setShowBoosts(false)}
+            anchorRef={boostsAnchorRef}
+            portalAlign="right"
+            portalPlacement="auto"
+          />
+        )}
+      </div>
     );
   }
 

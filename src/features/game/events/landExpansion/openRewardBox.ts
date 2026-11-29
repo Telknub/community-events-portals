@@ -1,28 +1,33 @@
-import { GameState, InventoryItemName } from "features/game/types/game";
+import type { GameState, InventoryItemName } from "features/game/types/game";
 import {
-  RewardBoxName,
-  RewardBoxReward,
+  type RewardBoxName,
+  type RewardBoxReward,
   REWARD_BOXES,
-  getPetRewardPool,
+  getRewardBoxRewards,
+  getRewardPoolForPlayer,
 } from "features/game/types/rewardBoxes";
+import { hasVipAccess } from "features/game/lib/vipAccess";
 import { produce } from "immer";
 import { CONFIG } from "lib/config";
 import Decimal from "decimal.js-light";
-import { BumpkinItem } from "features/game/types/bumpkin";
+import type { BumpkinItem } from "features/game/types/bumpkin";
 import { addVipDays } from "../claimAirdrop";
 
 function getReward({
   name,
   game,
+  now,
 }: {
   name: RewardBoxName;
   game: GameState;
+  now: number;
 }): RewardBoxReward | undefined {
-  let rewards = REWARD_BOXES[name].rewards;
-
-  if (name === "Pet Egg") {
-    rewards = getPetRewardPool({ inventory: game.inventory });
-  }
+  const rewards = getRewardPoolForPlayer(
+    getRewardBoxRewards({ name, game }),
+    // Same rule as the server: Gems need full (not trial) VIP and a
+    // verified account.
+    hasVipAccess({ game, now, type: "full" }) && !!game.verified,
+  );
 
   // TODO: If a player already has the reward, half the weight
 
@@ -104,6 +109,7 @@ export function openRewardBox({
     const selectedReward = getReward({
       name,
       game: stateCopy,
+      now: createdAt,
     });
 
     if (!selectedReward) {

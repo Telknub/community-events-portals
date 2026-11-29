@@ -9,13 +9,12 @@ import { OuterPanel, Panel } from "components/ui/Panel";
 import { NyeButton } from "./NyeButton";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { TreasureChest } from "./chests/TreasureChest";
-import { SceneId } from "../mmoMachine";
+import type { SceneId } from "../mmoMachine";
 import { BudBox } from "./chests/BudBox";
 import { Raffle } from "./chests/Raffle";
 import { FanArt } from "./FanArt";
 import { BankModal } from "features/game/components/bank/components/BankModal";
 import { GarbageCollectorModal } from "features/helios/components/garbageCollector/components/GarbageCollectorModal";
-import { WishingWellModal } from "features/game/components/bank/components/WishingWellModal";
 import { GoblinMarket } from "./market/GoblinMarket";
 import { VIPGift } from "./VIPGift";
 import { ChickenRescue } from "./portals/ChickenRescue";
@@ -42,16 +41,20 @@ import { FloatingIslandShop } from "./loveRewardShop/FloatingIslandShop";
 import { MegaBountyBoard } from "./flowerShop/MegaBountyBoard";
 import { PetalPuzzlePrize } from "./loveRewardShop/PetalPuzzlePrize";
 import { FlowerExchange } from "./npcs/Rocketman";
-import { Blessings } from "features/loveIsland/blessings/Blessings";
 import { EventMegaStore } from "./eventmegastore/EventMegaStore";
 import { EventNoticeboard } from "./EventNoticeboard";
 import { PotionMaster } from "features/helios/components/potions/component/PotionHouseShopItems";
-import { PetShop } from "features/pets/PetShop";
+import { PetShop } from "features/pets/petShop/PetShop";
 import { LoveIslandNoticeboard } from "./loveRewardShop/LoveIslandNoticeboard";
-import { Rarecrows } from "./Rarecrows";
+import { ChapterRaffles } from "./chapterRaffles/ChapterRaffles";
+import { ChapterCropWeekLeaderboard } from "./chapterCropWeek/ChapterCropWeekLeaderboard";
+import { DesignShowcaseContent } from "features/social/DesignShowcase";
+import { FreeTrial } from "./FreeTrial";
+import { Yakkamon } from "./yakkamon/Yakkamon";
+import { GiveawayBoard } from "features/giveaway/ui/GiveawayBoard";
+import { useNavigate } from "react-router";
 
 type InteractableName =
-  | "guardian"
   | "desert_noticeboard"
   | "faction_noticeboard"
   | "kingdom_noticeboard"
@@ -69,6 +72,7 @@ type InteractableName =
   | "nye_button"
   | "welcome_sign"
   | "bud"
+  | "bud_box_guide"
   | "plaza_statue"
   | "auction_item"
   | "boat_modal"
@@ -120,7 +124,6 @@ type InteractableName =
   | "nightshades_faction"
   | "sunflorians_faction"
   | "chicken_rescue"
-  | "rarecrows"
   | "crops_and_chickens"
   | "fruit_dash"
   | "festival_of_colors"
@@ -152,7 +155,13 @@ type InteractableName =
   | "flower_exchange"
   | "event_store"
   | "event_noticeboard"
-  | "holiday_puzzle";
+  | "halloween_2026"
+  | "chapter_raffles"
+  | "chapter_crop_week_leaderboard"
+  | "design_showcase"
+  | "giveaway_board"
+  | "free_trial"
+  | "yakkamon";
 
 class InteractableModalManager {
   private listener?: (name: InteractableName, isOpen: boolean) => void;
@@ -179,8 +188,6 @@ function getInitialModal(scene: SceneId): InteractableName | undefined {
       scene === "sunflorian_house")
   )
     return "faction_intro";
-
-  return undefined;
 }
 
 interface Props {
@@ -206,6 +213,8 @@ export const InteractableModals: React.FC<Props> = ({ id, scene }) => {
 
   const { t } = useAppTranslation();
 
+  const navigate = useNavigate();
+
   return (
     <>
       <Modal show={interactable === "weekly_faction_prize"} onHide={closeModal}>
@@ -213,6 +222,12 @@ export const InteractableModals: React.FC<Props> = ({ id, scene }) => {
       </Modal>
       <Modal show={interactable === "vip_chest"} onHide={closeModal}>
         <VIPGift onClose={closeModal} />
+      </Modal>
+      <Modal show={interactable === "free_trial"} onHide={closeModal}>
+        <FreeTrial onClose={closeModal} />
+      </Modal>
+      <Modal show={interactable === "giveaway_board"} onHide={closeModal}>
+        <GiveawayBoard onClose={closeModal} />
       </Modal>
 
       {/* TODO - make smoother opening */}
@@ -241,8 +256,23 @@ export const InteractableModals: React.FC<Props> = ({ id, scene }) => {
       <Modal show={interactable === "pet_shop"} onHide={closeModal}>
         <PetShop onClose={closeModal} />
       </Modal>
-      <Modal show={interactable === "rarecrows"} onHide={closeModal}>
-        <Rarecrows onClose={closeModal} />
+      <Modal show={interactable === "chapter_raffles"} onHide={closeModal}>
+        {" "}
+        <ChapterRaffles onClose={closeModal} />
+      </Modal>
+      <Modal
+        show={interactable === "chapter_crop_week_leaderboard"}
+        onHide={closeModal}
+      >
+        <ChapterCropWeekLeaderboard onClose={closeModal} />
+      </Modal>
+      <Modal show={interactable === "design_showcase"} onHide={closeModal}>
+        <CloseButtonPanel onClose={closeModal}>
+          <DesignShowcaseContent />
+        </CloseButtonPanel>
+      </Modal>
+      <Modal show={interactable === "yakkamon"} onHide={closeModal}>
+        <Yakkamon onClose={closeModal} />
       </Modal>
       <Modal show={interactable === "desert_noticeboard"} onHide={closeModal}>
         <DesertNoticeboard onClose={closeModal} />
@@ -300,6 +330,16 @@ export const InteractableModals: React.FC<Props> = ({ id, scene }) => {
           message={[
             {
               text: t("interactableModals.bud.message"),
+            },
+          ]}
+        />
+      </Modal>
+      <Modal show={interactable === "bud_box_guide"} onHide={closeModal}>
+        <SpeakingModal
+          onClose={closeModal}
+          message={[
+            {
+              text: t("interactableModals.bud.dailyPrizeAvailable"),
             },
           ]}
         />
@@ -464,9 +504,9 @@ export const InteractableModals: React.FC<Props> = ({ id, scene }) => {
         <BudBox onClose={closeModal} setIsLoading={setIsLoading} />
       </Modal>
       <Modal show={interactable === "raffle"} onHide={closeModal}>
-        <Raffle />
+        <Raffle onClose={closeModal} />
       </Modal>
-      <Modal show={interactable === "bank"} onHide={closeModal}>
+      <Modal show={interactable === "bank"} onHide={closeModal} size="lg">
         <BankModal onClose={closeModal} farmAddress="?" />
       </Modal>
       <Modal show={interactable === "garbage_collector"} onHide={closeModal}>
@@ -478,9 +518,7 @@ export const InteractableModals: React.FC<Props> = ({ id, scene }) => {
           <GarbageCollectorModal />
         </CloseButtonPanel>
       </Modal>
-      {interactable === "wishingWell" && (
-        <WishingWellModal onClose={closeModal} />
-      )}
+
       <Modal show={interactable === "plaza_statue"} onHide={closeModal}>
         <SpeakingModal
           onClose={closeModal}
@@ -527,10 +565,6 @@ export const InteractableModals: React.FC<Props> = ({ id, scene }) => {
         <PortalChooser onClose={closeModal} />
       </Modal>
 
-      <Modal show={interactable === "guardian"} onHide={closeModal}>
-        <Blessings onClose={closeModal} />
-      </Modal>
-
       <Modal show={interactable === "flower_exchange"} onHide={closeModal}>
         <Panel>
           <FlowerExchange onClose={closeModal} />
@@ -573,10 +607,10 @@ export const InteractableModals: React.FC<Props> = ({ id, scene }) => {
         </CloseButtonPanel>
       </Modal>
 
-      <Modal show={interactable === "holiday_puzzle"}>
+      <Modal show={interactable === "halloween_2026"}>
         <CloseButtonPanel
           onClose={closeModal}
-          bumpkinParts={NPC_WEARABLES.santa}
+          bumpkinParts={NPC_WEARABLES["Skelly Joe"]}
         >
           <HolidayPuzzles2026 onClose={closeModal} />
         </CloseButtonPanel>
@@ -687,18 +721,16 @@ export const InteractableModals: React.FC<Props> = ({ id, scene }) => {
                   text: t("read.more"),
                   cb: () => {
                     window.open(
-                      "https://docs.sunflower-land.com/getting-started/crypto-and-digital-collectibles",
+                      "https://docs.sunflower-land.com/web3-and-economy/wallets-and-collectibles",
                       "_blank",
                     );
                   },
                 },
                 {
-                  text: t("opensea"),
+                  text: t("marketplace"),
                   cb: () => {
-                    window.open(
-                      "https://opensea.io/collection/sunflower-land-buds",
-                      "_blank",
-                    );
+                    navigate("/world/marketplace/collection?filters=buds");
+                    closeModal();
                   },
                 },
               ],

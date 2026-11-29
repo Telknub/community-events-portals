@@ -1,4 +1,4 @@
-import React, { useContext } from "react";
+import React, { useContext, useState } from "react";
 import { CloseButtonPanel } from "features/game/components/CloseablePanel";
 import { ITEM_IDS } from "features/game/types/bumpkin";
 import { BUMPKIN_ITEM_BUFF_LABELS } from "features/game/types/bumpkinItemBuffs";
@@ -6,8 +6,8 @@ import { ITEM_DETAILS } from "features/game/types/images";
 import { NPC_WEARABLES } from "lib/npcs";
 
 import { COLLECTIBLE_BUFF_LABELS } from "features/game/types/collectibleItemBuffs";
-import { BuffLabel } from "features/game/types";
-import {
+import type { BuffLabel } from "features/game/types";
+import type {
   WearablesItem,
   CollectiblesItem,
   GameState,
@@ -15,7 +15,7 @@ import {
 
 import shopIcon from "assets/icons/shop.png";
 import { getImageUrl } from "lib/utils/getImageURLS";
-import { MachineState } from "features/game/lib/gameMachine";
+import type { MachineState } from "features/game/lib/gameMachine";
 import { ChapterStore } from "./ChapterStore";
 import { Context } from "features/game/GameProvider";
 import { useSelector } from "@xstate/react";
@@ -25,6 +25,8 @@ import {
 } from "features/game/types/chapters";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { useNow } from "lib/utils/hooks/useNow";
+import { ChapterTracks } from "../tracks/ChapterTracks";
+import { InnerPanel, OuterPanel } from "components/ui/Panel";
 
 interface Props {
   onClose: () => void;
@@ -59,10 +61,7 @@ export const getItemBuffLabel = (
     return BUMPKIN_ITEM_BUFF_LABELS[item.name];
   }
 
-  return COLLECTIBLE_BUFF_LABELS[item.name]?.({
-    skills: state.bumpkin.skills,
-    collectibles: state.collectibles,
-  });
+  return COLLECTIBLE_BUFF_LABELS[item.name]?.(state);
 };
 
 const _state = (state: MachineState) => state.context.state;
@@ -71,7 +70,7 @@ export const MegaStore: React.FC<Props> = ({ onClose }) => {
   const { gameService } = useContext(Context);
   const state = useSelector(gameService, _state);
   const now = useNow();
-
+  const [tab, setTab] = useState<"chapter" | "tracks">("chapter");
   const icon = ITEM_DETAILS[getChapterTicket(now)].image ?? shopIcon;
   const { t } = useAppTranslation();
 
@@ -87,10 +86,25 @@ export const MegaStore: React.FC<Props> = ({ onClose }) => {
   return (
     <CloseButtonPanel
       bumpkinParts={NPC_WEARABLES.stella}
-      tabs={[{ icon, name: t("chapterStore.title", { chapter }) }]}
+      currentTab={tab}
+      setCurrentTab={setTab}
+      tabs={[
+        { icon, name: t("chapterStore.title", { chapter }), id: "chapter" },
+        {
+          icon: shopIcon,
+          name: t("chapterStore.tracks", { chapter }),
+          id: "tracks",
+        },
+      ]}
       onClose={onClose}
+      container={OuterPanel}
     >
-      <ChapterStore state={state} />
+      {tab === "chapter" && (
+        <InnerPanel className="min-h-[240px]">
+          <ChapterStore state={state} />
+        </InnerPanel>
+      )}
+      {tab === "tracks" && <ChapterTracks />}
     </CloseButtonPanel>
   );
 };

@@ -1,7 +1,7 @@
 import mainnetBuds from "lib/buds/buds";
 import testnetBuds from "lib/buds/testnet-buds";
 
-import { BuffLabel } from ".";
+import type { BuffLabel } from ".";
 import { translate } from "lib/i18n/translate";
 
 import powerup from "assets/icons/level_up.png";
@@ -290,8 +290,18 @@ const getTypeBoost = (type: string) => {
   return buffs;
 };
 
+/**
+ * Returns buff labels for display (e.g. boost modal).
+ * Uses budFromState when provided (player's actual traits) so aura percentage
+ * is correct; otherwise falls back to mainnet bud data.
+ */
 export const getBudBuffs = (budId: number): BuffLabel[] => {
-  const { type, stem, aura } = buds[budId];
+  const bud = buds[budId];
+  if (!bud) {
+    return [];
+  }
+
+  const { type, stem, aura } = bud;
 
   const typeBuffs = getTypeBoost(type);
   const stemBuffs = getStemBoost(stem);

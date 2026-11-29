@@ -1,5 +1,5 @@
 import React, { useContext, useState } from "react";
-import { BuildingProduct } from "features/game/types/game";
+import type { BuildingProduct } from "features/game/types/game";
 import { ITEM_DETAILS } from "features/game/types/images";
 import { Box } from "components/ui/Box";
 import { SUNNYSIDE } from "assets/sunnyside";
@@ -7,7 +7,10 @@ import { ModalOverlay } from "components/ui/ModalOverlay";
 import { useTranslation } from "react-i18next";
 import { Button } from "components/ui/Button";
 import { Context } from "features/game/GameProvider";
-import { BuildingName } from "features/game/types/buildings";
+import {
+  type BuildingName,
+  isProcessingBuilding,
+} from "features/game/types/buildings";
 import { Panel } from "components/ui/Panel";
 
 interface QueueSlotProps {
@@ -15,14 +18,14 @@ interface QueueSlotProps {
   buildingId: string;
   item?: BuildingProduct;
   isLocked?: boolean;
-  readyRecipes: BuildingProduct[];
+  readyProducts: BuildingProduct[];
 }
 
 export const QueueSlot: React.FC<QueueSlotProps> = ({
   buildingName,
   buildingId,
   item,
-  readyRecipes,
+  readyProducts,
 }) => {
   const { gameService } = useContext(Context);
   const { t } = useTranslation();
@@ -30,12 +33,20 @@ export const QueueSlot: React.FC<QueueSlotProps> = ({
 
   if (!item) return <Box />;
 
-  const isReady = readyRecipes.some(
-    (recipe) => recipe.name === item.name && recipe.readyAt === item.readyAt,
+  // Prefer the stable id: `readyAt` shifts whenever a boost window changes, so two
+  // copies of the same entry can disagree on it.
+  const isReady = readyProducts.some((product) =>
+    product.id !== undefined && item.id !== undefined
+      ? product.id === item.id
+      : product.name === item.name && product.readyAt === item.readyAt,
   );
 
   const handleCancel = () => {
-    gameService.send("recipe.cancelled", {
+    const eventType = isProcessingBuilding(buildingName)
+      ? "processedResource.cancelled"
+      : "recipe.cancelled";
+
+    gameService.send(eventType, {
       buildingName,
       buildingId,
       queueItem: item,

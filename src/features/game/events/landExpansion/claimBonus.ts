@@ -1,7 +1,8 @@
 import Decimal from "decimal.js-light";
-import { BONUSES, BonusName } from "features/game/types/bonuses";
-import { getKeys } from "features/game/types/craftables";
-import { GameState } from "features/game/types/game";
+import { BONUSES, type BonusName } from "features/game/types/bonuses";
+import { getKeys } from "lib/object";
+import { trackFarmActivity } from "features/game/types/farmActivity";
+import type { GameState } from "features/game/types/game";
 import { produce } from "immer";
 
 export type ClaimBonusAction = {
@@ -25,6 +26,10 @@ export function claimBonus({
 
     if (!bonus) {
       throw new Error("No bonus exists");
+    }
+
+    if (bonus.expiresAt && createdAt > bonus.expiresAt) {
+      throw new Error("Bonus has expired");
     }
 
     if (bonus.isClaimed(game)) {
@@ -59,6 +64,10 @@ export function claimBonus({
       ...game,
       inventory,
       wardrobe,
+      farmActivity: trackFarmActivity(
+        `${action.name} Bonus Claimed`,
+        game.farmActivity,
+      ),
     };
   });
 }

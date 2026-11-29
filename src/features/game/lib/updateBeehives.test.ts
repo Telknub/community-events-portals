@@ -1,5 +1,5 @@
 import { FLOWER_SEEDS } from "../types/flowers";
-import {
+import type {
   Beehive,
   Beehives,
   FlowerBed,
@@ -9,8 +9,10 @@ import {
 import { INITIAL_BUMPKIN, TEST_FARM } from "features/game/lib/constants";
 import {
   DEFAULT_HONEY_PRODUCTION_TIME,
+  refreshBeehivesOnRateChange,
   updateBeehives,
 } from "./updateBeehives";
+import { getFlowerReadyAt } from "./flowerBedReadiness";
 
 describe("updateBeehives", () => {
   const now = Date.now();
@@ -115,7 +117,7 @@ describe("updateBeehives", () => {
     expect(Object.values(updatedBeehives)[1].flowers.length).toEqual(1);
   });
 
-  it("attaches two flowers to one beehive", () => {
+  it("doesn't attach a flower that finished growing while the hive was busy", () => {
     const flowerId1 = "123";
     const flowerId2 = "456";
     const beehiveId = "abc";
@@ -154,7 +156,59 @@ describe("updateBeehives", () => {
       createdAt: now,
     });
 
-    expect(updatedBeehives[beehiveId].flowers.length).toEqual(2);
+    // Flower 123 has 5m left and takes the hive until now + 5m. Flower 456 is
+    // ready at now + 2m, before the hive frees up, so it isn't attached.
+    // (Before, it was still attached from now + 5m to now + 7m, after it was
+    // ready, holding the hive for nothing.)
+    expect(updatedBeehives[beehiveId].flowers).toEqual([
+      {
+        id: flowerId1,
+        attachedAt: now,
+        attachedUntil: now + fiveMinutes,
+        rate: 1,
+      },
+    ]);
+  });
+
+  it("attaches a flower that waited for the hive only for the time it has left", () => {
+    const fiveMinutes = 5 * 60 * 1000;
+    const eightMinutes = 8 * 60 * 1000;
+
+    const beehives: Beehives = { abc: { ...DEFAULT_BEEHIVE } };
+    const flowerBeds: FlowerBeds = {
+      "123": {
+        ...DEFAULT_FLOWER_BED,
+        flower: {
+          name: "Red Pansy",
+          plantedAt: now - FLOWER_GROW_TIME + fiveMinutes,
+        },
+      },
+      "456": {
+        ...DEFAULT_FLOWER_BED,
+        flower: {
+          name: "Red Pansy",
+          plantedAt: now - FLOWER_GROW_TIME + eightMinutes,
+        },
+      },
+    };
+
+    const updatedBeehives = updateBeehives({
+      game: { ...TEST_FARM, beehives, flowers: { flowerBeds, discovered: {} } },
+      createdAt: now,
+    });
+
+    // Flower 123 has the hive from now to now + 5m. Flower 456 is ready at
+    // now + 8m, so once the hive frees up it has 3m left: now + 5m → now + 8m
+    // (not the 8m it had at the start, which would run to now + 13m).
+    expect(updatedBeehives.abc.flowers).toEqual([
+      { id: "123", attachedAt: now, attachedUntil: now + fiveMinutes, rate: 1 },
+      {
+        id: "456",
+        attachedAt: now + fiveMinutes,
+        attachedUntil: now + eightMinutes,
+        rate: 1,
+      },
+    ]);
   });
 
   it("attaches one flower to two beehives", () => {
@@ -1098,5 +1152,293 @@ describe("updateBeehives", () => {
     });
 
     expect(futureUpdate[beehiveId].honey.produced).toEqual(tenMinutes * 1.5);
+  });
+
+  describe("upgradeable Bees & Flowers skill ranks", () => {
+    const produceWithSkills = (skills: Record<string, number>) => {
+      const flowerId = "123";
+      const beehiveId = "abc";
+      const tenMinutes = 10 * 60 * 1000;
+
+      const beehives: Beehives = {
+        [beehiveId]: {
+          ...DEFAULT_BEEHIVE,
+          honey: { updatedAt: now, produced: 0 },
+        },
+      };
+      const flowerBeds: FlowerBeds = {
+        [flowerId]: {
+          ...DEFAULT_FLOWER_BED,
+          flower: { name: "Red Pansy", plantedAt: now },
+        },
+      };
+
+      const game = {
+        ...TEST_FARM,
+        bumpkin: { ...INITIAL_BUMPKIN, skills },
+        beehives,
+        flowers: { flowerBeds, discovered: {} },
+      };
+
+      const updatedBeehives = updateBeehives({ game, createdAt: now });
+
+      const futureUpdate = updateBeehives({
+        game: { ...game, beehives: updatedBeehives },
+        createdAt: now + tenMinutes,
+      });
+
+      return { produced: futureUpdate[beehiveId].honey.produced, tenMinutes };
+    };
+
+    it("adds +0.15 Honey speed with Hyper Bees at rank 2", () => {
+      const { produced, tenMinutes } = produceWithSkills({ "Hyper Bees": 2 });
+      expect(produced).toEqual(tenMinutes * 1.15);
+    });
+
+    it("adds +0.2 Honey speed with Hyper Bees at rank 3", () => {
+      const { produced, tenMinutes } = produceWithSkills({ "Hyper Bees": 3 });
+      expect(produced).toEqual(tenMinutes * 1.2);
+    });
+
+    it("adds +0.75 Honey speed with Flowery Abode at rank 2", () => {
+      const { produced, tenMinutes } = produceWithSkills({
+        "Flowery Abode": 2,
+      });
+      expect(produced).toEqual(tenMinutes * 1.75);
+    });
+
+    it("adds +1 Honey speed with Flowery Abode at rank 3", () => {
+      const { produced, tenMinutes } = produceWithSkills({
+        "Flowery Abode": 3,
+      });
+      expect(produced).toEqual(tenMinutes * 2);
+    });
+  });
+
+  // A windowed flower becomes ready earlier while a boost window is
+  // active, so pollination must be bounded by the windowed readyAt (not the base
+  // grow time) — otherwise the hive over-credits pollination time.
+  it("bounds pollination by the windowed (earlier) readyAt for a boosted flower", () => {
+    const beehives: Beehives = {
+      "1": {
+        ...DEFAULT_BEEHIVE,
+        honey: { updatedAt: now, produced: 0 },
+        flowers: [],
+      },
+    };
+    const flowerBeds: FlowerBeds = {
+      "1": {
+        createdAt: now,
+        x: 0,
+        y: 0,
+        flower: {
+          name: "Red Pansy",
+          plantedAt: now,
+          baseDurationMs: FLOWER_GROW_TIME,
+        },
+      },
+    };
+    const game: GameState = {
+      ...TEST_FARM,
+      beehives,
+      flowers: { flowerBeds, discovered: {} },
+      collectibles: {
+        ...TEST_FARM.collectibles,
+        "Blossom Hourglass": [
+          {
+            id: "1",
+            coordinates: { x: 5, y: 5 },
+            createdAt: now,
+            readyAt: now,
+          },
+        ],
+      },
+    };
+
+    const windowedReadyAt = getFlowerReadyAt(
+      game.flowers.flowerBeds["1"].flower!,
+      game,
+    );
+    // Sanity: the active Blossom Hourglass readies the flower before its base time.
+    expect(windowedReadyAt).toBeLessThan(now + FLOWER_GROW_TIME);
+
+    const updatedBeehives = updateBeehives({ game, createdAt: now });
+    const attached = updatedBeehives["1"].flowers[0];
+
+    expect(attached.id).toEqual("1");
+    // Pollination ends at the windowed readyAt, not now + base grow time.
+    expect(attached.attachedUntil).toEqual(windowedReadyAt);
+  });
+
+  // A boost placed AFTER a flower is attached moves its readiness earlier; honey
+  // production must not be credited past the recomputed (windowed) ready time even
+  // though the stored attachedUntil still reflects the pre-boost ready time.
+  it("does not credit honey past a flower's windowed readyAt when a boost is added after attachment", () => {
+    const attachedUntil = now + FLOWER_GROW_TIME; // pre-boost (no-boost) ready time
+    const beehives: Beehives = {
+      "1": {
+        ...DEFAULT_BEEHIVE,
+        honey: { updatedAt: now, produced: 0 },
+        flowers: [{ id: "1", attachedAt: now, attachedUntil, rate: 1 }],
+      },
+    };
+    const flowerBeds: FlowerBeds = {
+      "1": {
+        createdAt: now,
+        x: 0,
+        y: 0,
+        flower: {
+          name: "Red Pansy",
+          plantedAt: now,
+          baseDurationMs: FLOWER_GROW_TIME,
+        },
+      },
+    };
+    const game: GameState = {
+      ...TEST_FARM,
+      beehives,
+      flowers: { flowerBeds, discovered: {} },
+      collectibles: {
+        ...TEST_FARM.collectibles,
+        "Blossom Hourglass": [
+          {
+            id: "1",
+            coordinates: { x: 5, y: 5 },
+            createdAt: now,
+            readyAt: now,
+          },
+        ],
+      },
+    };
+
+    const windowedReadyAt = getFlowerReadyAt(
+      game.flowers.flowerBeds["1"].flower!,
+      game,
+    );
+    expect(windowedReadyAt).toBeLessThan(attachedUntil);
+
+    const updatedBeehives = updateBeehives({ game, createdAt: attachedUntil });
+
+    // Honey credited only for [now, windowedReadyAt], not up to the stale attachedUntil.
+    expect(updatedBeehives["1"].honey.produced).toEqual(windowedReadyAt - now);
+  });
+  describe("refreshBeehivesOnRateChange", () => {
+    const hour = 60 * 60 * 1000;
+    const QUEEN_BEE = {
+      "Queen Bee": [
+        {
+          coordinates: { x: 0, y: 0 },
+          createdAt: 1000,
+          id: "12",
+          readyAt: 1000,
+        },
+      ],
+    };
+
+    const baseGame = (): GameState => ({
+      ...TEST_FARM,
+      collectibles: {},
+      flowers: {
+        flowerBeds: {
+          "123": {
+            createdAt: 0,
+            x: 0,
+            y: 0,
+            flower: { name: "Red Pansy", plantedAt: now },
+          },
+        },
+        discovered: {},
+      },
+      beehives: {
+        abc: {
+          swarm: false,
+          x: 3,
+          y: 3,
+          honey: { updatedAt: now, produced: 0 },
+          flowers: [],
+        },
+      },
+    });
+
+    it("applies a boost placed mid-attachment from that moment", () => {
+      const game = baseGame();
+      const attached = updateBeehives({ game, createdAt: now });
+
+      const boosted = refreshBeehivesOnRateChange({
+        gameBefore: { ...game, beehives: attached, collectibles: {} },
+        gameAfter: { ...game, beehives: attached, collectibles: QUEEN_BEE },
+        createdAt: now + hour,
+      }).beehives;
+
+      // Honey before the boost is unchanged
+      expect(boosted.abc.honey.produced).toEqual(hour);
+
+      const later = updateBeehives({
+        game: { ...game, beehives: boosted, collectibles: QUEEN_BEE },
+        createdAt: now + 2 * hour,
+      });
+
+      expect(later.abc.honey.produced).toEqual(hour + 2 * hour);
+    });
+
+    it("lowers the rate from the moment a boost is removed", () => {
+      const game = { ...baseGame(), collectibles: QUEEN_BEE };
+      const attached = updateBeehives({ game, createdAt: now });
+
+      const removed = refreshBeehivesOnRateChange({
+        gameBefore: { ...game, beehives: attached, collectibles: QUEEN_BEE },
+        gameAfter: { ...game, beehives: attached, collectibles: {} },
+        createdAt: now + hour,
+      }).beehives;
+      expect(removed.abc.honey.produced).toEqual(2 * hour);
+
+      const later = updateBeehives({
+        game: { ...game, beehives: removed, collectibles: {} },
+        createdAt: now + 2 * hour,
+      });
+      expect(later.abc.honey.produced).toEqual(3 * hour);
+    });
+
+    it("keeps the hive capacity and flower time when rescheduling", () => {
+      const game = baseGame();
+      const attached = updateBeehives({ game, createdAt: now });
+      const boosted = refreshBeehivesOnRateChange({
+        gameBefore: { ...game, beehives: attached, collectibles: {} },
+        gameAfter: { ...game, beehives: attached, collectibles: QUEEN_BEE },
+        createdAt: now + hour,
+      }).beehives;
+
+      const flowerReadyAt = getFlowerReadyAt(
+        game.flowers.flowerBeds["123"].flower!,
+        game,
+      );
+      // 23h of capacity left at 2x = 11.5h, bounded by the flower's ready time
+      const expectedUntil = Math.min(
+        now + hour + (DEFAULT_HONEY_PRODUCTION_TIME - hour) / 2,
+        flowerReadyAt,
+      );
+
+      expect(boosted.abc.flowers).toEqual([
+        expect.objectContaining({
+          id: "123",
+          attachedAt: now + hour,
+          attachedUntil: expectedUntil,
+          rate: 2,
+        }),
+      ]);
+    });
+    it("leaves the hives alone when the rate does not change", () => {
+      const game = baseGame();
+      const attached = updateBeehives({ game, createdAt: now });
+      const before = { ...game, beehives: attached };
+
+      const result = refreshBeehivesOnRateChange({
+        gameBefore: before,
+        gameAfter: before,
+        createdAt: now + hour,
+      });
+
+      expect(result.beehives).toBe(attached);
+    });
   });
 });

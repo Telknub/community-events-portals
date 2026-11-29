@@ -1,4 +1,4 @@
-import { InventoryItemName } from "features/game/types/game";
+import type { InventoryItemName } from "features/game/types/game";
 import { CONFIG } from "lib/config";
 
 const isInIframe = window.self !== window.top;
@@ -102,12 +102,30 @@ export function authorisePortal() {
 }
 
 export function isValidRedirect(url: string) {
-  // Define a regular expression for localhost URLs
-  const localhostRegex = /^http:\/\/localhost:\d+/;
+  // On localhost, accept any redirect URL for development
+  if (window.location.hostname === "localhost") {
+    return true;
+  }
 
-  // Define a regular expression for subdomains of "sunflower-land.com"
-  const subdomainRegex = /^https:\/\/([a-z0-9-]+\.)*sunflower-land\.com/;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
 
-  // Check if the URL matches either pattern
-  return localhostRegex.test(url) || subdomainRegex.test(url);
+  // Compare the parsed hostname, not the raw string
+  const { protocol, hostname } = parsed;
+
+  // A local development server
+  if (protocol === "http:" && hostname === "localhost") {
+    return true;
+  }
+
+  // "sunflower-land.com" and its subdomains
+  return (
+    protocol === "https:" &&
+    (hostname === "sunflower-land.com" ||
+      hostname.endsWith(".sunflower-land.com"))
+  );
 }

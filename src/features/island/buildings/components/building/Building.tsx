@@ -1,32 +1,36 @@
 import React, { useContext, useEffect, useState } from "react";
 
-import { BuildingName } from "features/game/types/buildings";
+import type { BuildingName } from "features/game/types/buildings";
 import { Bar, ResizableBar } from "components/ui/ProgressBar";
 import { PIXEL_SCALE } from "features/game/lib/constants";
 import { useSelector } from "@xstate/react";
 import { MoveableComponent } from "features/island/collectibles/MovableComponent";
-import { MachineState } from "features/game/lib/gameMachine";
+import type { MachineState } from "features/game/lib/gameMachine";
 import { Context } from "features/game/GameProvider";
 import { BUILDING_COMPONENTS, READONLY_BUILDINGS } from "./BuildingComponents";
-import { CookableName } from "features/game/types/consumables";
-import { GameState, TemperateSeasonName } from "features/game/types/game";
+import type { CookableName } from "features/game/types/consumables";
+import type { GameState, TemperateSeasonName } from "features/game/types/game";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { useCountdown } from "lib/utils/hooks/useCountdown";
 import { SUNNYSIDE } from "assets/sunnyside";
 import { Label } from "components/ui/Label";
 import { TimerDisplay } from "features/retreat/components/auctioneer/AuctionDetails";
 import { Button } from "components/ui/Button";
-import { ITEM_DETAILS } from "features/game/types/images";
+import {
+  ITEM_DETAILS,
+  getTranslatedItemName,
+} from "features/game/types/images";
 import { CloseButtonPanel } from "features/game/components/CloseablePanel";
 import { Modal } from "components/ui/Modal";
 import confetti from "canvas-confetti";
-import { getInstantGems } from "features/game/events/landExpansion/speedUpRecipe";
+import { useSpeedUpPayment } from "features/game/lib/useSpeedUpPayment";
+import { SpeedUpPaymentSelector } from "features/game/components/SpeedUpPaymentSelector";
 import { gameAnalytics } from "lib/gameAnalytics";
 import tornadoIcon from "assets/icons/tornado.webp";
 import tsunamiIcon from "assets/icons/tsunami.webp";
 import {
   getActiveCalendarEvent,
-  SeasonalEventName,
+  type SeasonalEventName,
 } from "features/game/types/calendar";
 import {
   isBuildingUpgradable,
@@ -34,6 +38,12 @@ import {
 } from "features/game/events/landExpansion/upgradeBuilding";
 import { useNow } from "lib/utils/hooks/useNow";
 import { WeatherAffectedModal } from "features/island/plots/components/AffectedModal";
+import { hasFeatureAccess } from "lib/flags";
+import { isBuildingDisabled } from "features/game/lib/weatherTornado";
+import {
+  getUnprotectedThreat,
+  getWeatherEvents,
+} from "features/game/lib/weatherItemCover";
 
 interface Prop {
   name: BuildingName;
@@ -82,16 +92,19 @@ const InProgressBuilding: React.FC<Prop> = ({
 
   const isUpgradable = useSelector(gameService, _isUpgradable(name));
 
-  const onSpeedUp = (gems: number) => {
+  const onSpeedUp = (
+    cost: number,
+    paymentMethod: "gems" | "coins" = "gems",
+  ) => {
     if (isUpgradable) {
-      gameService.send("upgrade.spedUp", { name });
+      gameService.send("upgrade.spedUp", { name, paymentMethod });
     } else {
-      gameService.send("building.spedUp", { name, id });
+      gameService.send("building.spedUp", { name, id, paymentMethod });
     }
 
     gameAnalytics.trackSink({
-      currency: "Gem",
-      amount: gems,
+      currency: paymentMethod === "coins" ? "Coins" : "Gem",
+      amount: cost,
       item: "Instant Build",
       type: "Fee",
     });
@@ -173,6 +186,7 @@ const DestroyedBuilding: React.FC<
   const { t } = useAppTranslation();
   const [showModal, setShowModal] = useState(false);
   const game = gameService.getSnapshot().context.state;
+  const tornado = getStoredTornado(game);
 
   return (
     <>
@@ -182,7 +196,8 @@ const DestroyedBuilding: React.FC<
         icon={DESTROYED_BUILDING_ICONS[calendarEvent]}
         title={t(calendarEvent)}
         description={t(`${calendarEvent}.building.destroyed.description`)}
-        startedAt={game.calendar[calendarEvent]!.startedAt}
+        startedAt={tornado?.startAt ?? game.calendar[calendarEvent]!.startedAt}
+        readyAt={tornado?.endAt}
       />
 
       <div
@@ -219,13 +234,43 @@ const DESTROYED_BUILDINGS: BuildingName[] = [
   "Deli",
 ];
 
+/**
+ * The Tornado the stored pick belongs to, with the Weather flag on. Its pick
+ * lists the buildings it disables.
+ */
+function getStoredTornado(game: GameState) {
+  if (!hasFeatureAccess(game, "WEATHER")) return undefined;
+
+  const pick = game.weather?.tornado;
+  if (!pick) return undefined;
+
+  return game.weather?.forecast.find(
+    (event) => event.name === "tornado" && event.startAt === pick.startAt,
+  );
+}
+
+/**
+ * Whether the building can't be used because of a weather event. With the
+ * Weather flag on, that's the Tornado disabling it (`now` matters); otherwise
+ * the calendar's Tornado or Tsunami.
+ */
 export function isBuildingDestroyed({
   name,
-  calendar,
+  id,
+  game,
+  now,
 }: {
   name: BuildingName;
-  calendar: GameState["calendar"];
+  id?: string;
+  game: GameState;
+  now: number;
 }): DestructiveEvent | false {
+  if (hasFeatureAccess(game, "WEATHER")) {
+    return isBuildingDisabled({ game, name, id, now }) ? "tornado" : false;
+  }
+
+  const { calendar } = game;
+
   if (!DESTROYED_BUILDINGS.includes(name)) {
     return false;
   }
@@ -255,16 +300,33 @@ export function isBuildingDestroyed({
   return false;
 }
 
-const _destroyedBy = (name: BuildingName) => (state: MachineState) => {
-  const calendarEvent = getActiveCalendarEvent({
-    calendar: state.context.state.calendar,
-  });
-  if (!calendarEvent) {
-    return false;
-  }
+const _destroyedBy =
+  (name: BuildingName, id: string, now: number) => (state: MachineState) =>
+    isBuildingDestroyed({ name, id, game: state.context.state, now });
 
-  return isBuildingDestroyed({ name, calendar: state.context.state.calendar });
-};
+/**
+ * When the Tornado ends, while its pick holds this building and nothing
+ * covers it. Cover read at the Tornado's start is cover now: the Guardian
+ * counts from the start, and a Balk counts while it's placed.
+ */
+const _tornadoEndAt =
+  (name: BuildingName, id: string) => (state: MachineState) => {
+    const game = state.context.state;
+    const picked = game.weather?.tornado?.buildings.some(
+      (building) => building.name === name && building.id === id,
+    );
+    const tornado = getStoredTornado(game);
+    if (!picked || !tornado) return undefined;
+
+    const uncovered = getUnprotectedThreat({
+      game,
+      name: "tornado",
+      events: getWeatherEvents(game),
+      now: tornado.startAt,
+    });
+
+    return uncovered ? tornado.endAt : undefined;
+  };
 
 const BuildingComponent: React.FC<Prop> = ({
   name,
@@ -284,7 +346,17 @@ const BuildingComponent: React.FC<Prop> = ({
   const now = useNow({ live: true, autoEndAt: readyAt });
   const inProgress = readyAt > now;
 
-  const destroyedBy = useSelector(gameService, _destroyedBy(name));
+  // Ticks only while the Tornado disables this building, so it opens again
+  // the moment the Tornado ends.
+  const tornadoEndAt = useSelector(gameService, _tornadoEndAt(name, id));
+  const tornadoNow = useNow({
+    live: tornadoEndAt !== undefined,
+    autoEndAt: tornadoEndAt,
+  });
+  const destroyedBy = useSelector(
+    gameService,
+    _destroyedBy(name, id, tornadoNow),
+  );
 
   if (destroyedBy) {
     return (
@@ -340,6 +412,7 @@ const _season = (state: MachineState) => state.context.state.season.season;
 const _henHouseLevel = (state: MachineState) =>
   state.context.state.henHouse.level;
 const _barnLevel = (state: MachineState) => state.context.state.barn.level;
+const _pigpenLevel = (state: MachineState) => state.context.state.pigpen.level;
 
 const MoveableBuilding: React.FC<Prop> = (props) => {
   const { gameService } = useContext(Context);
@@ -347,12 +420,14 @@ const MoveableBuilding: React.FC<Prop> = (props) => {
   const season = useSelector(gameService, _season);
   const henHouseLevel = useSelector(gameService, _henHouseLevel);
   const barnLevel = useSelector(gameService, _barnLevel);
+  const pigpenLevel = useSelector(gameService, _pigpenLevel);
   const landscaping = useSelector(gameService, isLandscaping);
   const BuildingPlaced = READONLY_BUILDINGS({
     island,
     season,
     henHouseLevel,
     barnLevel,
+    pigpenLevel,
   })[props.name];
 
   const now = useNow(); // just capture "now" once
@@ -389,7 +464,7 @@ export const Building = React.memo(MoveableBuilding);
 export const Constructing: React.FC<{
   state: GameState;
   onClose: () => void;
-  onInstantBuilt: (gems: number) => void;
+  onInstantBuilt: (cost: number, paymentMethod?: "gems" | "coins") => void;
   readyAt: number;
   createdAt: number;
   name: BuildingName;
@@ -398,12 +473,15 @@ export const Constructing: React.FC<{
   const totalSeconds = (readyAt - createdAt) / 1000;
   const { totalSeconds: secondsTillReady } = useCountdown(readyAt ?? 0);
 
-  const { days, ...ready } = useCountdown(readyAt ?? 0);
+  const { days: _days, ...ready } = useCountdown(readyAt ?? 0);
 
-  const gems = getInstantGems({
-    readyAt: readyAt as number,
-    game: state,
-  });
+  const payment = useSpeedUpPayment({ readyAt, game: state });
+  const cost =
+    payment.paymentMethod === "coins" ? payment.coinCost : payment.gemCost;
+  const costIcon =
+    payment.paymentMethod === "coins"
+      ? SUNNYSIDE.ui.coins
+      : ITEM_DETAILS.Gem.image;
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -418,11 +496,12 @@ export const Constructing: React.FC<{
   return (
     <>
       <div className="p-1 ">
-        <Label
-          type="default"
-          icon={SUNNYSIDE.icons.stopwatch}
-        >{`In progress`}</Label>
-        <p className="text-sm my-2">{t("crafting.readySoon", { name })}</p>
+        <Label type="default" icon={SUNNYSIDE.icons.stopwatch}>
+          {t("crafting.inProgress")}
+        </Label>
+        <p className="text-sm my-2">
+          {t("crafting.readySoon", { name: getTranslatedItemName(name) })}
+        </p>
         <div className="flex items-center mb-1">
           <div>
             <div className="relative flex flex-col w-full">
@@ -436,6 +515,7 @@ export const Constructing: React.FC<{
             </div>
           </div>
         </div>
+        <SpeedUpPaymentSelector payment={payment} />
       </div>
 
       <div className="flex">
@@ -443,18 +523,20 @@ export const Constructing: React.FC<{
           {t("close")}
         </Button>
         <Button
-          disabled={!state.inventory.Gem?.gte(gems)}
+          disabled={!payment.canAfford}
           className="relative ml-1"
-          onClick={() => onInstantBuilt(gems)}
+          onClick={() => onInstantBuilt(cost, payment.paymentMethod)}
         >
           {t("gems.speedUp")}
-          <Label
-            type={state.inventory.Gem?.gte(gems) ? "default" : "danger"}
-            icon={ITEM_DETAILS.Gem.image}
-            className="flex absolute right-0 top-0.5"
-          >
-            {gems}
-          </Label>
+          {!payment.canPayWithCoins && (
+            <Label
+              type={payment.canAfford ? "default" : "danger"}
+              icon={costIcon}
+              className="flex absolute right-0 top-0.5"
+            >
+              {cost}
+            </Label>
+          )}
         </Button>
       </div>
     </>

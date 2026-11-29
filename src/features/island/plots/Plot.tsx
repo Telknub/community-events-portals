@@ -1,7 +1,7 @@
-import React, { useContext, useRef, useState, type JSX } from "react";
+import React, { useContext, useMemo, useRef, useState, type JSX } from "react";
 import { v4 as uuidv4 } from "uuid";
 
-import { Reward, CropPlot } from "features/game/types/game";
+import type { Reward, CropPlot } from "features/game/types/game";
 import { CROPS } from "features/game/types/crops";
 import { PIXEL_SCALE } from "features/game/lib/constants";
 import {
@@ -12,6 +12,7 @@ import Spritesheet from "components/animation/SpriteAnimator";
 import { HARVEST_PROC_ANIMATION } from "features/island/plots/lib/plant";
 import {
   getCropYieldAmount,
+  getReward,
   isReadyToHarvest,
 } from "features/game/events/landExpansion/harvest";
 import { NonFertilePlot } from "./components/NonFertilePlot";
@@ -19,7 +20,16 @@ import { FertilePlot } from "./components/FertilePlot";
 import { ChestReward } from "../common/chest-reward/ChestReward";
 import { Context } from "features/game/GameProvider";
 import { useSelector } from "@xstate/react";
-import { MachineState } from "features/game/lib/gameMachine";
+import {
+  type MachineState,
+  selectGameState,
+  selectVerified,
+} from "features/game/lib/gameMachine";
+import { isSeasonedPlayer } from "features/game/lib/seasonedPlayer";
+import {
+  getCropFertiliserWindows,
+  getCropPlotBoostWindows,
+} from "features/game/lib/boostWindows";
 import { ZoomContext } from "components/ZoomProvider";
 import { CROP_COMPOST } from "features/game/types/composters";
 import { gameAnalytics } from "lib/gameAnalytics";
@@ -27,11 +37,19 @@ import { SUNNYSIDE } from "assets/sunnyside";
 import {
   isCropSeed,
   SEASONAL_SEEDS,
-  SeedName,
+  type SeedName,
 } from "features/game/types/seeds";
-import { getBumpkinLevel } from "features/game/lib/level";
+import { CHAPTER_CROP_WEEK_SEED } from "features/game/types/chapterCropWeek";
 import { ModalContext } from "features/game/components/modal/ModalProvider";
-import { getKeys } from "features/game/types/craftables";
+import {
+  getTotalCropsPlanted,
+  getTutorialHarvestPlot,
+  getTutorialPlantPlot,
+  isHarvestingFirstRhubarb,
+  TUTORIAL_PLOT_COUNT,
+  TUTORIAL_RHUBARB_COUNT,
+} from "./lib/tutorialPlots";
+import { getTutorialNudge } from "features/island/lib/tutorialNudge";
 import { Transition } from "@headlessui/react";
 import { formatNumber } from "lib/utils/formatNumber";
 import { useSound } from "lib/utils/hooks/useSound";
@@ -40,8 +58,6 @@ import { TsunamiPlot } from "./components/TsunamiPlot";
 import { GreatFreezePlot } from "./components/GreatFreezePlot";
 import { SeasonalSeed } from "./components/SeasonalSeed";
 import { Modal } from "components/ui/Modal";
-import { hasReputation, Reputation } from "features/game/lib/reputation";
-import { isFaceVerified } from "features/retreat/components/personhood/lib/faceRecognition";
 import { useNow } from "lib/utils/hooks/useNow";
 
 export function getYieldColour(yieldAmount: number) {
@@ -57,34 +73,6 @@ export function getYieldColour(yieldAmount: number) {
 }
 
 const _crops = (state: MachineState) => state.context.state.crops;
-const _state = (state: MachineState) => state.context.state;
-
-const selectHarvests = (state: MachineState) => {
-  return getKeys(CROPS).reduce(
-    (total, crop) =>
-      total + (state.context.state.farmActivity?.[`${crop} Harvested`] ?? 0),
-    0,
-  );
-};
-
-const selectPlants = (state: MachineState) =>
-  getKeys(CROPS).reduce(
-    (total, crop) =>
-      total + (state.context.state.farmActivity?.[`${crop} Planted`] ?? 0),
-    0,
-  );
-
-const selectCropsSold = (state: MachineState) =>
-  state.context.state.farmActivity?.["Sunflower Sold"] ?? 0;
-
-// A player that has been vetted and is engaged in the season.
-const isSeasonedPlayer = (state: MachineState): boolean =>
-  // - level 60+
-  getBumpkinLevel(state.context.state.bumpkin?.experience ?? 0) >= 60 &&
-  // - verified (personhood verification)
-  (state.context.verified || isFaceVerified({ game: state.context.state })) &&
-  // - has grower reputation
-  hasReputation({ game: state.context.state, reputation: Reputation.Grower });
 
 interface Props {
   id: string;
@@ -97,33 +85,76 @@ export const Plot: React.FC<Props> = ({ id }) => {
   const [procAnimation, setProcAnimation] = useState<JSX.Element>();
   const [touchCount, setTouchCount] = useState(0);
   const [showSeasonalSeed, setShowSeasonalSeed] = useState(false);
-  const [reward, setReward] = useState<Omit<Reward, "sfl">>();
+  const [reward, setReward] = useState<Reward>();
   const clickedAt = useRef<number>(0);
 
   const crops = useSelector(gameService, _crops, (prev, next) => {
     return JSON.stringify(prev[id]) === JSON.stringify(next[id]);
   });
 
-  const harvestCount = useSelector(gameService, selectHarvests);
-  const plantCount = useSelector(gameService, selectPlants);
-  const soldCount = useSelector(gameService, selectCropsSold);
-  const isSeasoned = useSelector(gameService, isSeasonedPlayer);
   const [showHarvested, setShowHarvested] = useState(false);
   const [cropAmount, setCropAmount] = useState(0);
 
-  const now = useNow();
+  const activityCount = useSelector(gameService, (state) => {
+    const cropName = state.context.state.crops[id]?.crop?.name;
+    if (!cropName) return 0;
+    return state.context.state.farmActivity[`${cropName} Harvested`] ?? 0;
+  });
+  const farmId = useSelector(gameService, (state) => state.context.farmId);
 
   const { openModal } = useContext(ModalContext);
 
   const { play: plantAudio } = useSound("plant");
   const { play: harvestAudio } = useSound("harvest");
 
-  const state = useSelector(gameService, _state);
-  const { inventory, waterWell, season } = state;
+  const state = useSelector(gameService, selectGameState);
+  const verified = useSelector(gameService, selectVerified);
+  const { waterWell, season } = state;
   const crop = crops?.[id]?.crop;
   const fertiliser = crops?.[id]?.fertiliser;
 
   const plot = crops[id];
+
+  const now = useNow({ live: true });
+  const isSeasoned = isSeasonedPlayer({ game: state, verified, now });
+
+  // Tutorial: a single arrow walks the first crops in a snake, one plot at a
+  // time. Gated on the farm-wide nudge so a plot never pulses while another
+  // step (e.g. the first delivery) owns the pointer; the nudge check also
+  // keeps established farms off the plot sort.
+  const activeNudge = useSelector(gameService, (machineState) =>
+    getTutorialNudge(machineState.context.state),
+  );
+  const showHarvestArrow =
+    activeNudge === "harvest-plot" &&
+    getTutorialHarvestPlot({ game: state, now }) === id;
+  const showPlantArrow =
+    activeNudge === "plant-plot" &&
+    getTutorialPlantPlot({ game: state, now }) === id;
+
+  // Union the plot's own Rapid Root / Sproutroot Surprise fertiliser window
+  // (per-plot, keyed off fertilisedAt) with the game-global crop boost windows,
+  // so the countdown ticks at the fertiliser's boosted rate too. Memoised so the
+  // per-tick `useNow` re-renders don't reallocate the array (it only depends on
+  // `state` and `fertiliser`, not `now`).
+  const cropBoostWindows = useMemo(
+    () => [
+      ...getCropPlotBoostWindows(state),
+      ...getCropFertiliserWindows(fertiliser),
+    ],
+    [state, fertiliser],
+  );
+
+  // Calculate expected reward for UI preview (captcha gate for non-seasoned players)
+  const expectedReward =
+    crop?.reward ??
+    (crop && isReadyToHarvest(now, crop, CROPS[crop.name], state, fertiliser)
+      ? getReward({
+          crop: crop.name,
+          skills: state.bumpkin?.skills ?? {},
+          prngArgs: { farmId, counter: activityCount },
+        }).reward
+      : undefined);
 
   const isFertile = isPlotFertile({
     plotIndex: id,
@@ -137,17 +168,17 @@ export const Plot: React.FC<Props> = ({ id }) => {
 
   if (!isFertile) return <NonFertilePlot />;
 
-  const weather = getAffectedWeather({ id, game: state });
+  const weather = getAffectedWeather({ id, game: state, createdAt: now });
 
   if (weather === "tornado") return <TornadoPlot game={state} />;
   if (weather === "tsunami") return <TsunamiPlot game={state} />;
-  if (weather === "greatFreeze") return <GreatFreezePlot game={state} />;
+  if (weather === "greatFreeze") {
+    return <GreatFreezePlot game={state} now={now} />;
+  }
 
   const harvestCrop = async (plot: CropPlot) => {
     if (!plot.crop) return;
     const newState = gameService.send("crop.harvested", { index: id });
-
-    if (newState.matches("hoarding")) return;
 
     harvestAudio();
     const cropAmount =
@@ -156,8 +187,8 @@ export const Plot: React.FC<Props> = ({ id }) => {
         crop: plot.crop.name,
         game: state,
         plot,
-        createdAt: Date.now(),
-        criticalDrop: (name) => !!plot.crop?.criticalHit?.[name],
+        createdAt: now,
+        prngArgs: { farmId, counter: activityCount },
       }).amount;
 
     // firework animation
@@ -188,6 +219,31 @@ export const Plot: React.FC<Props> = ({ id }) => {
       });
     }
 
+    // Tutorial: once the last of the first Sunflowers is in, Betty sends the
+    // player to the Plaza to deliver them. Counted on Sunflowers so the
+    // trigger matches the harvest that unlocks the Plaza (hasPlazaAccess),
+    // and gated on this harvest being a Sunflower so later harvests of other
+    // crops can never re-fire it while the count sits at the threshold.
+    if (
+      plot.crop.name === "Sunflower" &&
+      newState.context.state.island.type === "basic" &&
+      (newState.context.state.farmActivity?.["Sunflower Harvested"] ?? 0) ===
+        TUTORIAL_PLOT_COUNT
+    ) {
+      openModal("FIRST_DELIVERY");
+    }
+
+    // Tutorial: the last of the first Rhubarb is Bruce's cue to get the player
+    // cooking. Read from the state before the harvest so it fires exactly once.
+    if (
+      plot.crop.name === "Rhubarb" &&
+      isHarvestingFirstRhubarb(state) &&
+      (newState.context.state.farmActivity?.["Rhubarb Harvested"] ?? 0) >=
+        TUTORIAL_RHUBARB_COUNT
+    ) {
+      openModal("FIREPIT");
+    }
+
     setCropAmount(cropAmount);
 
     if (showAnimations) {
@@ -200,10 +256,22 @@ export const Plot: React.FC<Props> = ({ id }) => {
   };
 
   const onClick = (seed: SeedName = selectedItem as SeedName) => {
-    const now = Date.now();
+    const readyToHarvest =
+      !!crop &&
+      isReadyToHarvest(now, crop, CROPS[crop.name], state, fertiliser);
+    const wantsToPlant = !crop && seed && isCropSeed(seed);
 
     // small buffer to prevent accidental double clicks
-    if (now - clickedAt.current < 100) {
+    // Allow clicks when clickedAt.current is 0 (initial state) or when >= 100ms have passed
+    // Exception: Allow immediate planting when plot is empty (enables quick harvest -> plant flow)
+    const timeSinceLastClick = now - clickedAt.current;
+    const allowImmediatePlant = !crop && wantsToPlant;
+
+    if (
+      clickedAt.current > 0 &&
+      timeSinceLastClick < 100 &&
+      !allowImmediatePlant
+    ) {
       return;
     }
 
@@ -214,25 +282,16 @@ export const Plot: React.FC<Props> = ({ id }) => {
       return;
     }
 
-    // increase touch count if there is a reward
-    const readyToHarvest =
-      !!crop && isReadyToHarvest(now, crop, CROPS[crop.name]);
-
-    if (crop?.reward && readyToHarvest) {
-      if (!isSeasoned && touchCount < 1) {
-        // Add to touch count for reward pickup
-        setTouchCount((count) => count + 1);
+    // Handle reward flow (mirrors Tree.tsx pattern)
+    if (expectedReward && readyToHarvest) {
+      // For non-seasoned players with a reward, show captcha first
+      if (!isSeasoned) {
+        setReward(expectedReward);
         return;
       }
 
-      // They have touched enough!
-      if (isSeasoned) {
-        gameService.send("cropReward.collected", { plotIndex: id });
-        harvestCrop(plot);
-      } else {
-        setReward(crop.reward);
-      }
-
+      // Seasoned players - just harvest (reward applied in harvest)
+      harvestCrop(plot);
       return;
     }
 
@@ -248,7 +307,11 @@ export const Plot: React.FC<Props> = ({ id }) => {
 
     // plant
     if (!crop) {
-      if (isCropSeed(seed) && !SEASONAL_SEEDS[season.season].includes(seed)) {
+      if (
+        isCropSeed(seed) &&
+        seed !== CHAPTER_CROP_WEEK_SEED &&
+        !SEASONAL_SEEDS[season.season].includes(seed)
+      ) {
         setShowSeasonalSeed(true);
       }
 
@@ -269,10 +332,11 @@ export const Plot: React.FC<Props> = ({ id }) => {
         });
       }
 
+      // Tutorial: with the first field replanted, the blacksmith offers a
+      // scarecrow. Keyed on the exact planting so it only ever fires once.
       if (
-        planted >= 3 &&
-        seed === "Sunflower Seed" &&
-        !newState.context.state.inventory["Sunflower Seed"]?.gt(0) &&
+        newState.context.state.island.type === "basic" &&
+        getTotalCropsPlanted(newState.context.state) === TUTORIAL_PLOT_COUNT &&
         !newState.context.state.inventory["Basic Scarecrow"]
       ) {
         openModal("BLACKSMITH");
@@ -291,9 +355,8 @@ export const Plot: React.FC<Props> = ({ id }) => {
 
   const onCollectReward = (success: boolean) => {
     setReward(undefined);
-    setTouchCount(0);
 
-    if (success && crop) {
+    if (success) {
       harvestCrop(plot);
     }
   };
@@ -309,22 +372,7 @@ export const Plot: React.FC<Props> = ({ id }) => {
       </Modal>
 
       <div onClick={() => onClick()} className="w-full h-full relative">
-        {harvestCount < 3 &&
-          harvestCount + 1 === Number(id) &&
-          !!inventory.Shovel && (
-            <img
-              className="absolute cursor-pointer group-hover:img-highlight z-30 animate-pulsate"
-              src={SUNNYSIDE.icons.dig_icon}
-              onClick={() => onClick()}
-              style={{
-                width: `${PIXEL_SCALE * 18}px`,
-                right: `${PIXEL_SCALE * -8}px`,
-                top: `${PIXEL_SCALE * -14}px`,
-              }}
-            />
-          )}
-
-        {plantCount < 3 && plantCount + 1 === Number(id) && soldCount > 0 && (
+        {(showHarvestArrow || showPlantArrow) && (
           <img
             className="absolute cursor-pointer group-hover:img-highlight z-30 animate-pulsate"
             src={SUNNYSIDE.icons.click_icon}
@@ -345,6 +393,7 @@ export const Plot: React.FC<Props> = ({ id }) => {
           procAnimation={procAnimation}
           touchCount={touchCount}
           showTimers={showTimers}
+          boostWindows={cropBoostWindows}
         />
       </div>
       {reward && (
@@ -352,9 +401,9 @@ export const Plot: React.FC<Props> = ({ id }) => {
           collectedItem={crop?.name}
           reward={reward}
           onCollected={onCollectReward}
-          onOpen={() =>
-            gameService.send("cropReward.collected", { plotIndex: id })
-          }
+          onOpen={() => {
+            // No-op - reward is applied in harvestCrop(), this is just for the chest animation
+          }}
         />
       )}
 

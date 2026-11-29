@@ -5,21 +5,19 @@ import { trackFarmActivity } from "features/game/types/farmActivity";
 import {
   FLOWER_CROSS_BREED_AMOUNTS,
   FLOWER_SEEDS,
-  FlowerCrossBreedName,
+  type FlowerCrossBreedName,
   FLOWERS,
-  FlowerSeedName,
+  type FlowerSeedName,
   isFlowerSeed,
 } from "features/game/types/flowers";
-import { BoostName, GameState } from "features/game/types/game";
+import type { BoostName, GameState } from "features/game/types/game";
 import { translate } from "lib/i18n/translate";
-import {
-  isTemporaryCollectibleActive,
-  isCollectibleBuilt,
-} from "features/game/lib/collectibleBuilt";
+import { isCollectibleBuilt } from "features/game/lib/collectibleBuilt";
 import { produce } from "immer";
 import { SEASONAL_SEEDS } from "features/game/types/seeds";
-import { getKeys } from "features/game/types/decorations";
+import { getKeys } from "lib/object";
 import { updateBoostUsed } from "features/game/types/updateBoostUsed";
+import { SKILL_RANKS, getSkillLevel } from "features/game/types/bumpkinSkills";
 
 export type PlantFlowerAction = {
   type: "flower.planted";
@@ -37,46 +35,49 @@ type Options = {
 export const getFlowerTime = (
   seed: FlowerSeedName,
   game: GameState,
-): { seconds: number; boostsUsed: BoostName[] } => {
+): { seconds: number; boostsUsed: { name: BoostName; value: string }[] } => {
   const { bumpkin } = game;
 
+  // Only permanent boosts are baked in. The temporary ones (Blossom Hourglass
+  // and Moth Shrine's grow-TIME half) are windowed, derived live from boost
+  // windows (see getFlowerBoostWindows), so they're excluded here and from
+  // boostsUsed; Moth Shrine's +1-flower yield still fires at harvest.
   let seconds = FLOWER_SEEDS[seed].plantSeconds;
-  const boostsUsed: BoostName[] = [];
+  const boostsUsed: { name: BoostName; value: string }[] = [];
 
   // If wearing Flower Crown 2x speed
   if (isWearableActive({ name: "Flower Crown", game })) {
     seconds *= 0.5;
-    boostsUsed.push("Flower Crown");
-  }
-
-  if (isTemporaryCollectibleActive({ name: "Moth Shrine", game })) {
-    seconds *= 0.75;
-    boostsUsed.push("Moth Shrine");
+    boostsUsed.push({ name: "Flower Crown", value: "x0.5" });
   }
 
   // If Flower Fox is built gives 10% speed boost
   if (isCollectibleBuilt({ name: "Flower Fox", game })) {
     seconds *= 0.9;
-    boostsUsed.push("Flower Fox");
+    boostsUsed.push({ name: "Flower Fox", value: "x0.9" });
   }
 
-  if (isTemporaryCollectibleActive({ name: "Blossom Hourglass", game })) {
-    seconds *= 0.75;
-    boostsUsed.push("Blossom Hourglass");
+  const bloomingBoostLevel = getSkillLevel(bumpkin.skills, "Blooming Boost");
+  if (bloomingBoostLevel) {
+    const multiplier =
+      SKILL_RANKS["Blooming Boost"].ranks[bloomingBoostLevel - 1];
+    seconds *= multiplier;
+    boostsUsed.push({ name: "Blooming Boost", value: `x${multiplier}` });
   }
 
-  if (bumpkin.skills["Blooming Boost"]) {
-    seconds *= 0.9;
-    boostsUsed.push("Blooming Boost");
+  const flowerPowerLevel = getSkillLevel(bumpkin.skills, "Flower Power");
+  if (flowerPowerLevel) {
+    const multiplier = SKILL_RANKS["Flower Power"].ranks[flowerPowerLevel - 1];
+    seconds *= multiplier;
+    boostsUsed.push({ name: "Flower Power", value: `x${multiplier}` });
   }
 
-  if (bumpkin.skills["Flower Power"]) {
-    seconds *= 0.8;
-  }
-
-  if (bumpkin.skills["Flowery Abode"]) {
-    seconds *= 1.5;
-    boostsUsed.push("Flowery Abode");
+  const floweryAbodeLevel = getSkillLevel(bumpkin.skills, "Flowery Abode");
+  if (floweryAbodeLevel) {
+    const multiplier =
+      SKILL_RANKS["Flowery Abode"].growth[floweryAbodeLevel - 1];
+    seconds *= multiplier;
+    boostsUsed.push({ name: "Flowery Abode", value: `x${multiplier}` });
   }
 
   return { seconds, boostsUsed };
@@ -84,23 +85,30 @@ export const getFlowerTime = (
 
 type GetPlantedAtArgs = {
   seed: FlowerSeedName;
+  game: GameState;
   createdAt: number;
-  boostedTime: number;
 };
 
 /**
- * Set a plantedAt in the past to make a flower grow faster
+ * Resolve a flower's stored timing at plant time.
+ *
+ * Speed-rate model: store the REAL plantedAt + a `baseDurationMs` carrying only
+ * the permanent boosts. The temporary boosts (Blossom Hourglass / Moth Shrine)
+ * are derived live from windows so they credit only the overlap and apply
+ * retroactively.
  */
-export function getPlantedAt({
-  seed,
-  createdAt,
-  boostedTime,
-}: GetPlantedAtArgs): number {
-  const flowerTime = FLOWER_SEEDS[seed].plantSeconds;
+export function getPlantedAt({ seed, game, createdAt }: GetPlantedAtArgs): {
+  plantedAt: number;
+  baseDurationMs: number;
+  boostsUsed: { name: BoostName; value: string }[];
+} {
+  const { seconds: boostedTime, boostsUsed } = getFlowerTime(seed, game);
 
-  const offset = flowerTime - boostedTime;
-
-  return createdAt - offset * 1000;
+  return {
+    plantedAt: createdAt,
+    baseDurationMs: boostedTime * 1000,
+    boostsUsed,
+  };
 }
 
 export function plantFlower({
@@ -167,17 +175,18 @@ export function plantFlower({
       (flowers.discovered[seedFlower] ?? []).includes(action.crossbreed),
     );
 
-    const { seconds, boostsUsed } = getFlowerTime(action.seed, stateCopy);
+    const { plantedAt, baseDurationMs, boostsUsed } = getPlantedAt({
+      seed: action.seed,
+      game: stateCopy,
+      createdAt,
+    });
 
     flowerBed.flower = {
-      plantedAt: getPlantedAt({
-        seed: action.seed,
-        createdAt,
-        boostedTime: seconds,
-      }),
+      plantedAt,
       name: flower ?? "Red Lotus",
       crossbreed: action.crossbreed,
       dirty: !flower,
+      baseDurationMs,
     };
 
     stateCopy.farmActivity = trackFarmActivity(

@@ -3,11 +3,11 @@ import React, { useContext, useEffect, useState } from "react";
 import { useActor, useInterpret, useSelector } from "@xstate/react";
 import { SUNNYSIDE } from "assets/sunnyside";
 import {
-  Auction,
-  MachineInterpreter,
+  type Auction,
+  type MachineInterpreter,
   createAuctioneerMachine,
 } from "features/game/lib/auctionMachine";
-import {
+import type {
   AuctionNFT,
   GameState,
   InventoryItemName,
@@ -16,11 +16,11 @@ import * as AuthProvider from "features/auth/lib/Provider";
 import { CloseButtonPanel } from "features/game/components/CloseablePanel";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { Loading } from "features/auth/components";
-import { BumpkinItem } from "features/game/types/bumpkin";
-import { getKeys } from "features/game/types/decorations";
+import type { BumpkinItem } from "features/game/types/bumpkin";
+import { getKeys } from "lib/object";
 import {
   getCurrentChapter,
-  ChapterName,
+  type ChapterName,
   CHAPTERS,
 } from "features/game/types/chapters";
 import { ButtonPanel, InnerPanel, OuterPanel } from "components/ui/Panel";
@@ -29,16 +29,24 @@ import { ITEM_DETAILS } from "features/game/types/images";
 import lightning from "assets/icons/lightning.png";
 import sfl from "assets/icons/flower_token.webp";
 import chapterIcon from "assets/icons/chapter_icon_3.webp";
+import calendarIcon from "assets/icons/calendar.webp";
 
 import { Label } from "components/ui/Label";
 import { useCountdown } from "lib/utils/hooks/useCountdown";
 import { TimerDisplay } from "features/retreat/components/auctioneer/AuctionDetails";
 import { ModalOverlay } from "components/ui/ModalOverlay";
-import { isMobile } from "mobile-device-detect";
-import { AuthMachineState } from "features/auth/lib/authMachine";
+import { isAndroid, isIOS, isMobile } from "mobile-device-detect";
+import type { AuthMachineState } from "features/auth/lib/authMachine";
 import { getAuctionItemType } from "features/retreat/components/auctioneer/lib/getAuctionItemType";
 import { getAuctionItemDisplay } from "features/retreat/components/auctioneer/lib/getAuctionItemDisplay";
 import { useNow } from "lib/utils/hooks/useNow";
+import {
+  getAndroidCalendarIntentUrl,
+  getAuctionAppleCalendarUrl,
+  getGoogleCalendarUrl,
+} from "lib/utils/calendar";
+import { CONFIG } from "lib/config";
+import { hasExperiment } from "features/game/types/experiments";
 
 type AuctionDetail = {
   supply: number;
@@ -56,17 +64,21 @@ type AuctionItems = Record<
  */
 function getChapterAuctions({
   auctions,
-  totalSupply,
   chapter,
 }: {
   auctions: Auction[];
-  totalSupply: Record<string, number>;
   chapter: ChapterName;
 }) {
   const { startDate, endDate } = CHAPTERS[chapter];
+  const startTime = startDate.getTime();
+  const endTime = endDate.getTime();
+
+  const chapterAuctions = auctions.filter(
+    (auction) => auction.startAt >= startTime && auction.startAt <= endTime,
+  );
 
   // Aggregate supplies
-  let details: AuctionItems = auctions.reduce((acc, auction) => {
+  const details: AuctionItems = chapterAuctions.reduce((acc, auction) => {
     const name = getAuctionItemType(auction);
 
     const existing = acc[name];
@@ -85,30 +97,7 @@ function getChapterAuctions({
     return acc;
   }, {} as AuctionItems);
 
-  // Filter out any not in this season
-  details = getKeys(details).reduce((acc, name) => {
-    const hasNoSeasonAuctions = details[name].auctions.every(
-      (auction) =>
-        auction.startAt < startDate.getTime() ||
-        auction.startAt > endDate.getTime(),
-    );
-
-    if (hasNoSeasonAuctions) {
-      return acc;
-    }
-
-    return {
-      ...acc,
-      [name]: details[name],
-    };
-  }, {} as AuctionItems);
-
-  // Filter totalSupply based on the remaining seasonal items
-  const filteredTotalSupply = Object.fromEntries(
-    Object.entries(totalSupply).filter(([name]) => name in details),
-  );
-
-  return { details, filteredTotalSupply };
+  return { details };
 }
 
 const NextDrop: React.FC<{ auctions: AuctionItems; game: GameState }> = ({
@@ -134,8 +123,7 @@ const NextDrop: React.FC<{ auctions: AuctionItems; game: GameState }> = ({
 
   const { image, buffLabels, item } = getAuctionItemDisplay({
     auction: nextDrop,
-    skills: game.bumpkin.skills,
-    collectibles: game.collectibles,
+    game: game,
   });
 
   const nextDropTime = new Date(nextDrop.startAt).toLocaleString("en-AU", {
@@ -255,6 +243,29 @@ const NextDrop: React.FC<{ auctions: AuctionItems; game: GameState }> = ({
   );
 };
 
+/**
+ * iOS → Apple Calendar via the API's .ics, Android → a calendar app that
+ * accepts the intent (else Google Calendar web), otherwise Google Calendar
+ */
+const getCalendarUrl = (drop: Auction, title: string) => {
+  if (isIOS && CONFIG.API_URL) {
+    return getAuctionAppleCalendarUrl(drop.auctionId);
+  }
+
+  const event = {
+    title,
+    startAt: drop.startAt,
+    endAt: drop.endAt,
+    details: "https://sunflower-land.com/play/",
+  };
+
+  if (isAndroid) {
+    return getAndroidCalendarIntentUrl(event);
+  }
+
+  return getGoogleCalendarUrl(event);
+};
+
 const Drops: React.FC<{
   detail: AuctionDetail;
   name: BumpkinItem | InventoryItemName | AuctionNFT;
@@ -267,9 +278,9 @@ const Drops: React.FC<{
 
   const { buffLabels, typeLabel } = getAuctionItemDisplay({
     auction,
-    skills: game.bumpkin.skills,
-    collectibles: game.collectibles,
+    game: game,
   });
+  const hasCalendar = hasExperiment(game, "auctionCalendar");
   const currentChapter = getCurrentChapter(now);
   const chapter = CHAPTERS[currentChapter];
   const chapterSupply = detail.auctions.reduce((acc, drop) => {
@@ -388,11 +399,29 @@ const Drops: React.FC<{
                   </div>
 
                   {drop.startAt > now ? (
-                    <Label type="formula">
-                      {t("season.codex.nextDrop.available", {
-                        dropSupply: drop.supply,
-                      })}
-                    </Label>
+                    <div className="flex items-center">
+                      <Label type="formula">
+                        {t("season.codex.nextDrop.available", {
+                          dropSupply: drop.supply,
+                        })}
+                      </Label>
+                      {hasCalendar && (
+                        <a
+                          href={getCalendarUrl(
+                            drop,
+                            t("auction.calendarEventTitle", {
+                              item: name,
+                            }),
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={t("auction.addToCalendar")}
+                          className="ml-2"
+                        >
+                          <img src={calendarIcon} className="h-6" />
+                        </a>
+                      )}
+                    </div>
                   ) : (
                     <Label type="danger">{t("statements.soldOut")}</Label>
                   )}
@@ -410,6 +439,7 @@ interface Props {
   gameState: GameState;
   farmId: number;
   chapter: ChapterName;
+  hideNext?: boolean;
 }
 
 const _rawToken = (state: AuthMachineState) => state.context.user.rawToken;
@@ -418,6 +448,7 @@ export const ChapterAuctions: React.FC<Props> = ({
   farmId,
   gameState,
   chapter,
+  hideNext,
 }) => {
   const { t } = useAppTranslation();
   const { authService } = useContext(AuthProvider.Context);
@@ -459,12 +490,10 @@ export const ChapterAuctions: React.FC<Props> = ({
     return <Loading />;
   }
 
-  const { details: auctionItems, filteredTotalSupply: totalItems } =
-    getChapterAuctions({
-      auctions: auctioneerState.context.auctions,
-      totalSupply: auctioneerState.context.totalSupply,
-      chapter,
-    });
+  const { details: auctionItems } = getChapterAuctions({
+    auctions: auctioneerState.context.auctions,
+    chapter,
+  });
 
   return (
     <>
@@ -480,14 +509,14 @@ export const ChapterAuctions: React.FC<Props> = ({
             <Drops
               name={selected}
               detail={auctionItems[selected]}
-              maxSupply={totalItems[selected]}
+              maxSupply={auctioneerState.context.totalSupply[selected] ?? 0}
               game={gameState}
             />
           )}
         </CloseButtonPanel>
       </ModalOverlay>
 
-      <NextDrop auctions={auctionItems} game={gameState} />
+      {!hideNext && <NextDrop auctions={auctionItems} game={gameState} />}
 
       <InnerPanel className="mb-1">
         <div className="p-1">
@@ -509,8 +538,7 @@ export const ChapterAuctions: React.FC<Props> = ({
               const { item, image, buffLabels, typeLabel } =
                 getAuctionItemDisplay({
                   auction,
-                  skills: gameState.bumpkin.skills,
-                  collectibles: gameState.collectibles,
+                  game: gameState,
                 });
 
               const remainingAuctions = details.auctions.filter(
@@ -565,9 +593,13 @@ export const ChapterAuctions: React.FC<Props> = ({
                       {remainingLeft === 0 ? (
                         <Label type="danger">{t("season.codex.soldOut")}</Label>
                       ) : remainingLeft <= 50 ? (
-                        <Label type="formula">{`${remainingLeft} left`}</Label>
+                        <Label type="formula">
+                          {t("stock.left", { stock: remainingLeft })}
+                        </Label>
                       ) : (
-                        <Label type="default">{`${remainingLeft} left`}</Label>
+                        <Label type="default">
+                          {t("stock.left", { stock: remainingLeft })}
+                        </Label>
                       )}
                     </div>
                   </div>

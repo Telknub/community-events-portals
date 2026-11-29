@@ -6,8 +6,8 @@ import { SquareIcon } from "components/ui/SquareIcon";
 import { SUNNYSIDE } from "assets/sunnyside";
 import lightning from "assets/icons/lightning.png";
 
-import { BumpkinPart, ITEM_IDS } from "features/game/types/bumpkin";
-import { BumpkinParts } from "lib/utils/tokenUriBuilder";
+import type { BumpkinPart } from "features/game/types/bumpkin";
+import type { BumpkinParts } from "lib/utils/tokenUriBuilder";
 import {
   BUMPKIN_ITEM_BUFF_LABELS,
   SPECIAL_ITEM_LABELS,
@@ -18,6 +18,7 @@ import {
   pixelBlueBorderStyle,
   pixelVibrantBorderStyle,
 } from "features/game/lib/style";
+import { getWearableImage } from "features/game/lib/getWearableImage";
 
 interface Props {
   bumpkinParts: BumpkinPart[];
@@ -80,13 +81,11 @@ export const BumpkinPartGroup: React.FC<Props> = ({
             <img
               src={
                 bumpkinItem
-                  ? new URL(
-                      `/src/assets/wearables/${ITEM_IDS[bumpkinItem]}.webp`,
-                      import.meta.url,
-                    ).href
+                  ? getWearableImage(bumpkinItem)
                   : BUMPKIN_PART_SILHOUETTE[name]
               }
-              className="h-10"
+              alt={bumpkinItem ?? name}
+              className="max-h-10 max-w-10 w-auto h-auto object-contain shrink-0"
               style={{ imageRendering: "pixelated" }}
             />
             {selected === name && (

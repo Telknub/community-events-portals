@@ -7,10 +7,10 @@ import { AuctionHistory } from "./AuctionHistory";
 import { useActor, useInterpret } from "@xstate/react";
 import { SUNNYSIDE } from "assets/sunnyside";
 import {
-  MachineInterpreter,
+  type MachineInterpreter,
   createAuctioneerMachine,
 } from "features/game/lib/auctionMachine";
-import { GameState } from "features/game/types/game";
+import type { GameState } from "features/game/types/game";
 import * as AuthProvider from "features/auth/lib/Provider";
 import { CloseButtonPanel } from "features/game/components/CloseablePanel";
 import { NPC_WEARABLES } from "lib/npcs";
@@ -21,6 +21,7 @@ import { hasReputation } from "features/game/lib/reputation";
 import { Reputation } from "features/game/lib/reputation";
 import { RequiredReputation } from "features/island/hud/components/reputation/Reputation";
 import choreIcon from "assets/icons/chores.webp";
+import { useNow } from "lib/utils/hooks/useNow";
 
 interface Props {
   gameState: GameState;
@@ -47,7 +48,8 @@ export const AuctioneerModal: React.FC<Props> = ({
   const { authService } = useContext(AuthProvider.Context);
   const [authState] = useActor(authService);
 
-  const [tab, setTab] = useState(0);
+  type Tab = "auction" | "results";
+  const [tab, setTab] = useState<Tab>("auction");
 
   const auctionService = useInterpret(createAuctioneerMachine({ onUpdate }), {
     context: {
@@ -68,9 +70,12 @@ export const AuctioneerModal: React.FC<Props> = ({
     }
   }, [isOpen]);
 
+  const now = useNow();
+
   const hasAuctionAccess = hasReputation({
     game: gameState,
     reputation: Reputation.Grower,
+    now,
   });
 
   if (auctioneerState.matches("idle")) {
@@ -94,8 +99,14 @@ export const AuctioneerModal: React.FC<Props> = ({
         currentTab={tab}
         setCurrentTab={setTab}
         tabs={[
-          { icon: SUNNYSIDE.icons.stopwatch, name: t("auction.title") },
           {
+            id: "auction",
+            icon: SUNNYSIDE.icons.stopwatch,
+            name: t("auction.title"),
+          },
+
+          {
+            id: "results",
             icon: choreIcon,
             name: t("auction.results"),
           },
@@ -103,7 +114,7 @@ export const AuctioneerModal: React.FC<Props> = ({
         bumpkinParts={NPC_WEARABLES["hammerin harry"]}
         secondaryAction={
           <a
-            href="https://docs.sunflower-land.com/getting-started/crypto-and-digital-collectibles"
+            href="https://docs.sunflower-land.com/web3-and-economy/wallets-and-collectibles"
             className="mx-auto text-xxs underline text-center"
             target="_blank"
             rel="noreferrer"
@@ -120,7 +131,7 @@ export const AuctioneerModal: React.FC<Props> = ({
           </a>
         }
       >
-        {tab === 0 && (
+        {tab === "auction" && (
           <div
             style={{
               minHeight: "200px",
@@ -140,7 +151,7 @@ export const AuctioneerModal: React.FC<Props> = ({
             </div>
           </div>
         )}
-        {tab === 1 && <AuctionHistory />}
+        {tab === "results" && <AuctionHistory />}
       </CloseButtonPanel>
     </Modal>
   );

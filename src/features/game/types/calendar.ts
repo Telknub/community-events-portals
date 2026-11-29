@@ -1,10 +1,10 @@
-import {
+import type {
   GameState,
   InventoryItemName,
   IslandType,
   TemperateSeasonName,
 } from "./game";
-import { Tool } from "./tools";
+import type { Tool } from "./tools";
 import { SUNNYSIDE } from "assets/sunnyside";
 import { translate } from "lib/i18n/translate";
 
@@ -23,8 +23,6 @@ import calendar from "assets/icons/calendar.webp";
 import sunshower from "assets/icons/sunshower.webp";
 import fishFrenzy from "assets/icons/fish_frenzy.webp";
 import Decimal from "decimal.js-light";
-import { getObjectEntries } from "../expansion/lib/utils";
-import { isCollectibleBuilt } from "../lib/collectibleBuilt";
 
 export type CalendarEventName = "unknown" | "calendar" | SeasonalEventName;
 
@@ -244,6 +242,7 @@ export const getWeatherShop = (
           WEATHER_SHOP_ITEM_COSTS["Tornado Pinwheel"].ingredients,
         ),
       price: WEATHER_SHOP_ITEM_COSTS["Tornado Pinwheel"].coins * multiplier,
+      type: "weather",
     },
     Mangrove: {
       name: translate("calendar.events.tsunami.prevention"),
@@ -251,6 +250,7 @@ export const getWeatherShop = (
       ingredients: () =>
         convertIngredients(WEATHER_SHOP_ITEM_COSTS["Mangrove"].ingredients),
       price: WEATHER_SHOP_ITEM_COSTS["Mangrove"].coins * multiplier,
+      type: "weather",
     },
     "Thermal Stone": {
       name: translate("calendar.events.greatFreeze.prevention"),
@@ -260,6 +260,7 @@ export const getWeatherShop = (
           WEATHER_SHOP_ITEM_COSTS["Thermal Stone"].ingredients,
         ),
       price: WEATHER_SHOP_ITEM_COSTS["Thermal Stone"].coins * multiplier,
+      type: "weather",
     },
     "Protective Pesticide": {
       name: translate("calendar.events.insectPlague.prevention"),
@@ -269,6 +270,7 @@ export const getWeatherShop = (
           WEATHER_SHOP_ITEM_COSTS["Protective Pesticide"].ingredients,
         ),
       price: WEATHER_SHOP_ITEM_COSTS["Protective Pesticide"].coins * multiplier,
+      type: "weather",
     },
   };
 };
@@ -362,50 +364,5 @@ export const CALENDAR_EVENT_ICONS: Record<CalendarEventName, string> = {
   fishFrenzy: fishFrenzy,
 };
 
-export const isFullMoon = (game: GameState) =>
-  getActiveCalendarEvent({ calendar: game.calendar }) === "fullMoon";
-
 export const isFishFrenzy = (game: GameState) =>
   getActiveCalendarEvent({ calendar: game.calendar }) === "fishFrenzy";
-
-type SeasonGuardianName = Extract<
-  InventoryItemName,
-  "Winter Guardian" | "Spring Guardian" | "Autumn Guardian" | "Summer Guardian"
->;
-
-export const GUARDIAN_BOOST: Record<
-  SeasonGuardianName,
-  { season: TemperateSeasonName }
-> = {
-  "Spring Guardian": {
-    season: "spring",
-  },
-  "Summer Guardian": {
-    season: "summer",
-  },
-  "Autumn Guardian": {
-    season: "autumn",
-  },
-  "Winter Guardian": {
-    season: "winter",
-  },
-};
-
-export const getActiveGuardian = ({
-  game,
-}: {
-  game: GameState;
-}): {
-  activeGuardian: SeasonGuardianName | undefined;
-} => {
-  const guardian = getObjectEntries(GUARDIAN_BOOST).find(
-    ([guardian, { season }]) =>
-      season === game.season.season &&
-      isCollectibleBuilt({ game, name: guardian }),
-  );
-
-  if (!guardian) return { activeGuardian: undefined };
-
-  const [guardianName] = guardian;
-  return { activeGuardian: guardianName };
-};

@@ -1,5 +1,6 @@
-import { assign, createMachine, Interpreter, State } from "xstate";
-import { Animal } from "../types/game";
+import { assign, createMachine, type Interpreter, type State } from "xstate";
+import type { Animal } from "../types/game";
+import { getNextLoveAvailableAt } from "../events/landExpansion/loveAnimal";
 
 interface TContext {
   animal?: Animal;
@@ -42,6 +43,11 @@ export type AnimalMachineInterpreter = Interpreter<
   MachineState
 >;
 
+/**
+ * The machine has no access to game state, so it cannot derive a windowed wake
+ * time itself. Components hand it an animal resolved through `resolveAnimal`,
+ * whose `awakeAt` is already the live value — see that helper.
+ */
 const isAnimalSleeping = (context: TContext) => {
   if (!context.animal) return false;
 
@@ -52,12 +58,7 @@ const isAnimalNeedsLove = (context: TContext) => {
   if (!context.animal) return false;
 
   return (
-    context.animal.asleepAt +
-      (context.animal.awakeAt - context.animal.asleepAt) / 3 <
-      Date.now() &&
-    context.animal.lovedAt +
-      (context.animal.awakeAt - context.animal.asleepAt) / 3 <
-      Date.now()
+    getNextLoveAvailableAt(context.animal, context.animal.awakeAt) < Date.now()
   );
 };
 
@@ -143,12 +144,22 @@ export const animalMachine = createMachine<TContext, TEvent, TState>({
     sick: {
       id: "sick",
       on: {
-        CURE: {
-          target: "idle",
-          actions: assign({
-            animal: (_, event) => (event as AnimalCureEvent).animal,
-          }),
-        },
+        // An animal with banked claims is cured back to ready.
+        CURE: [
+          {
+            target: "ready",
+            cond: (_, event) => event.animal.state === "ready",
+            actions: assign({
+              animal: (_, event) => (event as AnimalCureEvent).animal,
+            }),
+          },
+          {
+            target: "idle",
+            actions: assign({
+              animal: (_, event) => (event as AnimalCureEvent).animal,
+            }),
+          },
+        ],
       },
     },
     ready: {
@@ -331,7 +342,20 @@ export const animalMachine = createMachine<TContext, TEvent, TState>({
         },
       },
       on: {
+        // A cure while asleep and unloved keeps the cured animal, so a banked
+        // animal still wakes as ready.
+        CURE: {
+          actions: assign({
+            animal: (_, event) => (event as AnimalCureEvent).animal,
+          }),
+        },
         TICK: [
+          // A banked animal is still ready when it wakes unloved.
+          {
+            target: "ready",
+            cond: (context) =>
+              !isAnimalSleeping(context) && context.animal?.state === "ready",
+          },
           {
             target: "idle",
             cond: (context) => !isAnimalSleeping(context),

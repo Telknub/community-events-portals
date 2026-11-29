@@ -1,8 +1,9 @@
-import { Coordinates } from "features/game/expansion/components/MapPlacement";
-import { PlaceableLocation } from "features/game/types/collectibles";
-import { CollectibleName } from "features/game/types/craftables";
-import { GameState } from "features/game/types/game";
+import type { Coordinates } from "features/game/expansion/components/MapPlacement";
+import type { PlaceableLocation } from "features/game/types/collectibles";
+import type { CollectibleName } from "features/game/types/craftables";
+import type { GameState } from "features/game/types/game";
 import { produce } from "immer";
+import { isPetCollectible } from "./placeCollectible";
 
 export enum MOVE_COLLECTIBLE_ERRORS {
   NO_BUMPKIN = "You do not have a Bumpkin!",
@@ -21,19 +22,37 @@ export type MoveCollectibleAction = {
 type Options = {
   state: Readonly<GameState>;
   action: MoveCollectibleAction;
-  createdAt?: number;
 };
 
-export function moveCollectible({
-  state,
-  action,
-  createdAt = Date.now(),
-}: Options): GameState {
+export function moveCollectible({ state, action }: Options): GameState {
   return produce(state, (stateCopy) => {
-    const collectibleGroup =
-      action.location === "home"
-        ? stateCopy.home.collectibles[action.name]
-        : stateCopy.collectibles[action.name];
+    const getCollectibleGroup = (
+      location: PlaceableLocation,
+      name: CollectibleName,
+    ) => {
+      if (location === "home") {
+        return stateCopy.home.collectibles[name];
+      } else if (location === "petHouse") {
+        if (!isPetCollectible(name)) {
+          throw new Error(
+            "Only pet collectibles can be placed in the pet house",
+          );
+        }
+        return stateCopy.petHouse.pets[name];
+      } else if (location === "interior") {
+        return stateCopy.interior.ground.collectibles[name];
+      } else if (location === "level_one") {
+        const levelOne = stateCopy.interior.level_one;
+        if (!levelOne) {
+          throw new Error("Level one floor has not been unlocked");
+        }
+        return levelOne.collectibles[name];
+      } else {
+        return stateCopy.collectibles[name];
+      }
+    };
+
+    const collectibleGroup = getCollectibleGroup(action.location, action.name);
 
     if (stateCopy.bumpkin === undefined) {
       throw new Error(MOVE_COLLECTIBLE_ERRORS.NO_BUMPKIN);

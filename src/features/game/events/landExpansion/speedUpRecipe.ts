@@ -1,20 +1,37 @@
+import { assertBuildingNotDisabled } from "features/game/lib/weatherTornado";
 import Decimal from "decimal.js-light";
-import {
+import type {
   BuildingName,
   CookingBuildingName,
 } from "features/game/types/buildings";
 import { trackFarmActivity } from "features/game/types/farmActivity";
-import { getKeys } from "features/game/types/decorations";
-import { GameState } from "features/game/types/game";
+import type { GameState } from "features/game/types/game";
 import { produce } from "immer";
 import { getCurrentCookingItem, recalculateQueue } from "./cancelQueuedRecipe";
-import { CookableName } from "features/game/types/consumables";
+import {
+  assertCookableName,
+  type CookableName,
+} from "features/game/types/consumables";
 import { getCookingAmount } from "./collectRecipe";
+import {
+  chargeCoinsForSpeedUp,
+  getInstantGems,
+  makeGemHistory,
+  type SpeedUpPaymentMethod,
+} from "features/game/lib/getInstantGems";
+import { updateBoostUsed } from "features/game/types/updateBoostUsed";
+import { getCookingBoostWindows } from "features/game/lib/boostWindows";
+import {
+  burnRecipeOil,
+  settleCookingOil,
+} from "features/game/lib/cookingReadiness";
+import { isCookingBuilding } from "./isCookingBuilding";
 
 export type InstantCookRecipe = {
   type: "recipe.spedUp";
   buildingId: string;
   buildingName: BuildingName;
+  paymentMethod?: SpeedUpPaymentMethod;
 };
 
 type Options = {
@@ -23,77 +40,6 @@ type Options = {
   createdAt?: number;
   farmId: number;
 };
-
-const SECONDS_TO_GEMS = {
-  60: 1,
-  [5 * 60]: 2,
-  [10 * 60]: 3,
-  [30 * 60]: 4,
-  [60 * 60]: 5,
-  [2 * 60 * 60]: 8,
-  [4 * 60 * 60]: 14,
-  [6 * 60 * 60]: 20,
-  [12 * 60 * 60]: 25,
-  [24 * 60 * 60]: 40,
-  [36 * 60 * 60]: 60,
-  [48 * 60 * 60]: 80,
-  [72 * 60 * 60]: 110,
-  [96 * 60 * 60]: 140,
-};
-
-export function getInstantGems({
-  readyAt,
-  now = Date.now(),
-  game,
-}: {
-  readyAt: number;
-  now?: number;
-  game: GameState;
-}) {
-  const secondsLeft = (readyAt - now) / 1000;
-
-  const thresholds = getKeys(SECONDS_TO_GEMS);
-
-  let gems = 100;
-
-  for (let i = 0; i < thresholds.length; i++) {
-    if (thresholds[i] >= secondsLeft) {
-      gems = SECONDS_TO_GEMS[thresholds[i]];
-      break;
-    }
-  }
-
-  const today = new Date(now).toISOString().substring(0, 10);
-  const gemsSpentToday = game.gems.history?.[today]?.spent ?? 0;
-
-  if (gemsSpentToday >= 100) {
-    const multiplier = Math.floor(gemsSpentToday / 100);
-    gems += Math.floor(0.2 * multiplier * gems);
-  }
-
-  return gems;
-}
-
-export function makeGemHistory({
-  game,
-  amount,
-}: {
-  game: GameState;
-  amount: number;
-}): GameState {
-  const today = new Date().toISOString().substring(0, 10);
-
-  game.gems.history = game.gems.history ?? {};
-
-  // Remove other dates
-  game.gems.history = {
-    [today]: {
-      spent: (game.gems.history[today]?.spent ?? 0) + amount,
-    },
-  };
-
-  return game;
-}
 
 // To delete after cookoff
 export const COOK_OFF_FOODS: CookableName[] = [
@@ -124,37 +70,93 @@ export function speedUpRecipe({
       throw new Error("Building does not exist");
     }
 
-    const queue = building.crafting;
-    const recipe = getCurrentCookingItem({ building, createdAt });
+    // A lifted building is paused until it is placed again (see `placeBuilding`).
+    if (!building.coordinates) {
+      throw new Error("Building is not placed");
+    }
 
-    if (!queue || !recipe) {
+    assertBuildingNotDisabled({
+      game,
+      name: action.buildingName,
+      id: action.buildingId,
+      now: createdAt,
+    });
+
+    // Settle the oil at the speed-up; the sped-up recipe then pays for the oil it
+    // would have burned cooking out (see `burnRecipeOil`), and the recipe promoted
+    // behind it draws from what is left.
+    const settled = isCookingBuilding(action.buildingName)
+      ? settleCookingOil({
+          game,
+          building,
+          buildingName: action.buildingName,
+          at: createdAt,
+        })
+      : undefined;
+    const queue = building.crafting;
+    const cooking = getCurrentCookingItem({
+      building,
+      createdAt,
+      game,
+      oil: settled,
+    });
+
+    if (!queue || !cooking) {
       throw new Error("Nothing is cooking");
     }
 
+    const { index: recipeIndex, recipe, readyAt } = cooking;
+
+    const oil =
+      settled && isCookingBuilding(action.buildingName)
+        ? burnRecipeOil({
+            building,
+            buildingName: action.buildingName,
+            index: recipeIndex,
+            at: createdAt,
+            windows: getCookingBoostWindows(game),
+          })
+        : undefined;
+
+    // Price off the DERIVED ready time: the player is charged for the wait they can
+    // actually see, so an active boost makes skipping cheaper.
     const gems = getInstantGems({
-      readyAt: recipe.readyAt,
+      readyAt,
       now: createdAt,
       game,
     });
 
-    if (!game.inventory["Gem"]?.gte(gems)) {
-      throw new Error("Insufficient gems");
-    }
+    if (action.paymentMethod === "coins") {
+      game = chargeCoinsForSpeedUp({ game, gems, createdAt });
+    } else {
+      if (!game.inventory["Gem"]?.gte(gems)) {
+        throw new Error("Insufficient gems");
+      }
 
-    game.inventory["Gem"] = (game.inventory["Gem"] ?? new Decimal(0)).sub(gems);
-    const amount = getCookingAmount({
+      game.inventory["Gem"] = (game.inventory["Gem"] ?? new Decimal(0)).sub(
+        gems,
+      );
+
+      game = makeGemHistory({ game, amount: gems, createdAt });
+    }
+    const cookableName = assertCookableName(recipe.name);
+
+    const { amount, boostsUsed } = getCookingAmount({
       building: action.buildingName,
       game,
       recipe,
       farmId,
-      counter: game.farmActivity[`${recipe.name} Cooked`] || 0,
+      counter: game.farmActivity[`${cookableName} Cooked`] || 0,
     });
-    game.inventory[recipe.name] = (
-      game.inventory[recipe.name] ?? new Decimal(0)
+    game.inventory[cookableName] = (
+      game.inventory[cookableName] ?? new Decimal(0)
     ).add(amount);
 
+    // Drop the sped-up recipe by POSITION. Matching on `id` or `readyAt` removes
+    // every entry that shares one, so a player who queued the same recipe twice
+    // would lose both while paying for one.
     const queueWithoutSpedUpRecipe = queue.filter(
-      (item) => item.readyAt !== recipe.readyAt,
+      (_, index) => index !== recipeIndex,
     );
 
     building.crafting = recalculateQueue({
@@ -163,14 +165,21 @@ export function speedUpRecipe({
       buildingName: action.buildingName as CookingBuildingName,
       isInstantCook: true,
       game,
+      oil,
     });
 
-    game = makeGemHistory({ game, amount: gems });
-
     game.farmActivity = trackFarmActivity(
-      `${recipe.name} Cooked`,
+      `${cookableName} Cooked`,
       game.farmActivity,
     );
+
+    if (boostsUsed.length > 0) {
+      game.boostsUsedAt = updateBoostUsed({
+        game,
+        boostNames: boostsUsed,
+        createdAt,
+      });
+    }
 
     return game;
   });

@@ -1,11 +1,12 @@
-import { getObjectEntries } from "features/game/expansion/lib/utils";
+import { getObjectEntries } from "lib/object";
 import {
   isCollectibleBuilt,
   isTemporaryCollectibleActive,
 } from "features/game/lib/collectibleBuilt";
+import { isWearableActive } from "features/game/lib/wearables";
 import { hasVipAccess } from "features/game/lib/vipAccess";
-import { CookableName } from "features/game/types/consumables";
-import { GameState } from "features/game/types/game";
+import type { CookableName } from "features/game/types/consumables";
+import type { BoostName, GameState } from "features/game/types/game";
 import {
   getPetLevel,
   getPetRequestXP,
@@ -13,16 +14,18 @@ import {
   isPetNeglected,
   isPetNFT as isPetNFTData,
   isPetOfTypeFed,
-  Pet,
+  type Pet,
   PET_REQUESTS,
-  PetName,
-  PetNFT,
-  PetRequestDifficulty,
+  type PetName,
+  type PetNFT,
+  type PetRequestDifficulty,
 } from "features/game/types/pets";
 import { getCurrentChapter } from "features/game/types/chapters";
-import { AuraTrait, BibTrait } from "features/pets/data/types";
+import { updateBoostUsed } from "features/game/types/updateBoostUsed";
+import type { AuraTrait, BibTrait } from "features/pets/data/types";
 import { produce } from "immer";
 import { setPrecision } from "lib/utils/formatNumber";
+import Decimal from "decimal.js-light";
 
 // Build a constant-time lookup from food -> difficulty
 export const FOOD_TO_DIFFICULTY: Map<CookableName, PetRequestDifficulty> =
@@ -53,7 +56,8 @@ export function getPetEnergy({
   petLevel: number;
   petData: Pet | PetNFT;
   createdAt?: number;
-}) {
+}): { energy: number; boostsUsed: { name: BoostName; value: string }[] } {
+  const boostsUsed: { name: BoostName; value: string }[] = [];
   let boostEnergy = 0;
 
   if (petLevel >= 5) {
@@ -82,9 +86,15 @@ export function getPetEnergy({
     getCurrentChapter(createdAt) === "Paw Prints"
   ) {
     energy += 5;
+    boostsUsed.push({ name: "VIP Access", value: "+5" });
   }
 
-  return setPrecision(energy, 2).toNumber();
+  if (isWearableActive({ game, name: "Walrus Onesie" })) {
+    energy += 5;
+    boostsUsed.push({ name: "Walrus Onesie", value: "+5" });
+  }
+
+  return { energy: setPrecision(energy, 2).toNumber(), boostsUsed };
 }
 
 const BIB_EXPERIENCE_BONUS: Record<BibTrait, number> = {
@@ -98,12 +108,17 @@ export function getPetExperience({
   basePetXP,
   petLevel,
   petData,
+  food,
+  now,
 }: {
   game: GameState;
   basePetXP: number;
   petLevel: number;
   petData: Pet | PetNFT;
-}) {
+  food: CookableName;
+  now: number;
+}): { experience: number; boostsUsed: { name: BoostName; value: string }[] } {
+  const boostsUsed: { name: BoostName; value: string }[] = [];
   let experience = basePetXP;
   let experienceBoost = 1;
 
@@ -123,19 +138,33 @@ export function getPetExperience({
 
   experience *= experienceBoost;
 
-  if (isTemporaryCollectibleActive({ name: "Hound Shrine", game })) {
+  if (isTemporaryCollectibleActive({ name: "Hound Shrine", game, now })) {
     experience += 100;
+    boostsUsed.push({ name: "Hound Shrine", value: "+100" });
   }
 
   if (isCollectibleBuilt({ name: "Pet Bowls", game })) {
     experience += 10;
+    boostsUsed.push({ name: "Pet Bowls", value: "+10" });
+  }
+
+  if (isWearableActive({ game, name: "Beast Shoes" })) {
+    const foodDifficulty = FOOD_TO_DIFFICULTY.get(food);
+    if (foodDifficulty === "medium") {
+      experience += 100;
+      boostsUsed.push({ name: "Beast Shoes", value: "+100" });
+    }
+    if (foodDifficulty === "hard") {
+      experience += 250;
+      boostsUsed.push({ name: "Beast Shoes", value: "+250" });
+    }
   }
 
   if (isPetNFT && petData.traits?.bib) {
     experience += BIB_EXPERIENCE_BONUS[petData.traits.bib];
   }
 
-  return setPrecision(experience, 2).toNumber();
+  return { experience: setPrecision(experience, 2).toNumber(), boostsUsed };
 }
 /**
  * Returns the pet's food requests based on its level and type (Pet or PetNFT).
@@ -227,6 +256,14 @@ export function getPetFoodRequests(
   }
 }
 
+export function getRequiredFeedAmount(game: GameState): number {
+  // Free feeding with Paw Aura
+  if (isWearableActive({ game, name: "Paw Aura" })) {
+    return 0;
+  }
+  return 1;
+}
+
 export type FeedPetAction = {
   type: "pet.fed";
   petId: PetName | number;
@@ -307,8 +344,9 @@ export function feedPet({ state, action, createdAt = Date.now() }: Options) {
 
     const { inventory } = stateCopy;
 
-    const foodInInventory = inventory[food];
-    if (!foodInInventory || foodInInventory.lessThan(1)) {
+    const foodInInventory = inventory[food] ?? new Decimal(0);
+    const requiredAmount = getRequiredFeedAmount(stateCopy);
+    if (foodInInventory.lessThan(requiredAmount)) {
       throw new Error("Not enough food in inventory");
     }
 
@@ -318,18 +356,22 @@ export function feedPet({ state, action, createdAt = Date.now() }: Options) {
     }
     petData.requests.foodFed.push(food);
     petData.requests.fedAt = createdAt;
-    inventory[food] = foodInInventory.minus(1);
+    if (requiredAmount > 0) {
+      inventory[food] = foodInInventory.minus(requiredAmount);
+    }
 
     // Get base pet XP/Energy
     const basePetXP = getPetRequestXP(food);
 
-    const experience = getPetExperience({
+    const { experience, boostsUsed: experienceBoostsUsed } = getPetExperience({
       basePetXP,
       game: stateCopy,
       petLevel,
       petData,
+      food,
+      now: createdAt,
     });
-    const energy = getPetEnergy({
+    const { energy, boostsUsed: energyBoostsUsed } = getPetEnergy({
       game: stateCopy,
       petLevel,
       basePetEnergy: basePetXP,
@@ -338,6 +380,18 @@ export function feedPet({ state, action, createdAt = Date.now() }: Options) {
     });
     petData.experience += experience;
     petData.energy += energy;
+
+    stateCopy.boostsUsedAt = updateBoostUsed({
+      game: stateCopy,
+      boostNames: [
+        ...(requiredAmount === 0
+          ? [{ name: "Paw Aura" as const, value: "x0" }]
+          : []),
+        ...experienceBoostsUsed,
+        ...energyBoostsUsed,
+      ],
+      createdAt,
+    });
 
     return stateCopy;
   });

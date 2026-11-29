@@ -1,33 +1,37 @@
 import jwt_decode from "jwt-decode";
-import { Token } from "features/auth/actions/login";
-import { MinigameName } from "features/game/types/minigames";
+import type { Token } from "features/auth/actions/login";
 import { CONFIG } from "lib/config";
+import { fetchWithRetry } from "lib/fetchWithRetry";
 import { ERRORS } from "lib/errors";
+import { apiError, createApiError } from "lib/apiError";
 
 type Request = {
-  portalId: MinigameName;
+  portalId: string;
   token: string;
   farmId: number;
+  /** When true, skip localStorage cache and always POST `/portal/:id/login`. */
+  skipCache?: boolean;
 };
 
 const API_URL = CONFIG.API_URL;
 
 export async function portal(request: Request) {
-  // TODO check cache for valid token;
-  const cachedToken = getMinigameToken(request.portalId);
+  if (!request.skipCache) {
+    const cachedToken = getMinigameToken(request.portalId);
 
-  if (cachedToken) {
-    const token = decodeToken(cachedToken);
-    const isFresh = token.exp * 1000 > Date.now() + TOKEN_BUFFER_MS;
-    const isValid = !!token.userAccess;
+    if (cachedToken) {
+      const token = decodeToken(cachedToken);
+      const isFresh = token.exp * 1000 > Date.now() + TOKEN_BUFFER_MS;
+      const isValid = !!token.userAccess;
 
-    if (isFresh && isValid) {
-      return { token: cachedToken };
+      if (isFresh && isValid) {
+        return { token: cachedToken };
+      }
     }
   }
 
   // Uses same autosave event driven endpoint
-  const response = await window.fetch(
+  const response = await fetchWithRetry(
     `${API_URL}/portal/${request.portalId}/login`,
     {
       method: "POST",
@@ -42,7 +46,20 @@ export async function portal(request: Request) {
   );
 
   if (response.status >= 400) {
-    throw new Error(ERRORS.PORTAL_LOGIN_ERROR);
+    const endpoint = `POST /portal/${request.portalId}/login`;
+
+    if (await isMaintenanceResponse(response)) {
+      throw createApiError({
+        code: ERRORS.MAINTENANCE,
+        status: response.status,
+        endpoint,
+      });
+    }
+
+    throw await apiError(response, {
+      endpoint,
+      fallbackCode: ERRORS.PORTAL_LOGIN_ERROR,
+    });
   }
 
   const data: { token: string } = await response.json();
@@ -52,12 +69,24 @@ export async function portal(request: Request) {
   return data;
 }
 
+/** `fetchWithRetry` hands a maintenance 503 straight back instead of retrying it. */
+const isMaintenanceResponse = async (response: Response): Promise<boolean> => {
+  if (response.status !== 503) return false;
+
+  const data = await response
+    .clone()
+    .json()
+    .catch(() => undefined);
+
+  return data?.message === "Temporary maintenance";
+};
+
 const host = window.location.host.replace(/^www\./, "");
 const LOCAL_STORAGE_KEY = `sb_wiz.zpc.minigame.${host}-${window.location.pathname}`;
 
-type MinigameSessions = Partial<Record<MinigameName, string>>;
+type MinigameSessions = Partial<Record<string, string>>;
 
-function getMinigameToken(name: MinigameName): string | null {
+function getMinigameToken(name: string): string | null {
   const item = localStorage.getItem(LOCAL_STORAGE_KEY);
 
   if (!item) {
@@ -87,13 +116,7 @@ export function decodeToken(token: string): Token {
  */
 const TOKEN_BUFFER_MS = 1000 * 60 * 60 * 1;
 
-export function saveJWT({
-  token,
-  name,
-}: {
-  token: string;
-  name: MinigameName;
-}) {
+export function saveJWT({ token, name }: { token: string; name: string }) {
   let sessions: MinigameSessions = {};
   const stored = localStorage.getItem(LOCAL_STORAGE_KEY);
   if (stored) {

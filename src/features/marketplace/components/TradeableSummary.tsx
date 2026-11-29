@@ -3,7 +3,7 @@ import React from "react";
 import sflIcon from "assets/icons/flower_token.webp";
 import bg from "assets/ui/3x3_bg.png";
 
-import { TradeableDisplay } from "../lib/tradeables";
+import type { TradeableDisplay } from "../lib/tradeables";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { formatNumber } from "lib/utils/formatNumber";
 import Decimal from "decimal.js-light";
@@ -71,7 +71,8 @@ export const TradeableSummary: React.FC<{
   tax: Decimal;
   quantity: number;
   estTradePoints?: number;
-}> = ({ display, sfl, tax, quantity, estTradePoints }) => {
+  multiple?: number;
+}> = ({ display, sfl, tax, quantity, estTradePoints, multiple = 1 }) => {
   const { t } = useAppTranslation();
 
   const isResource = display.name in TRADE_LIMITS;
@@ -79,6 +80,18 @@ export const TradeableSummary: React.FC<{
   return (
     <div>
       <TradeableItemDetails display={display} quantity={quantity} sfl={sfl} />
+      {isResource && multiple > 1 && (
+        <div
+          className="flex justify-between"
+          style={{
+            borderBottom: "1px solid #ead4aa",
+            padding: "5px 5px 5px 2px",
+          }}
+        >
+          <span className="text-xs">{t("marketplace.totalListings")}</span>
+          <p className="text-xs font-secondary">{`${multiple} x ${quantity} ${display.name}`}</p>
+        </div>
+      )}
       {isResource && (
         <div
           className="flex justify-between"

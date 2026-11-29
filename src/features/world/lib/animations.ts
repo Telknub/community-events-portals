@@ -1,5 +1,5 @@
 import { CONFIG } from "lib/config";
-import { BumpkinParts, tokenUriBuilder } from "lib/utils/tokenUriBuilder";
+import { type BumpkinParts, tokenUriBuilder } from "lib/utils/tokenUriBuilder";
 
 export enum ANIMATION {
   attack = "attack",
@@ -10,6 +10,7 @@ export enum ANIMATION {
   "carry-none-idle" = "carry-none-idle",
   casting = "casting",
   caught = "caught",
+  dance = "dance",
   death = "death",
   dig = "dig",
   doing = "doing",

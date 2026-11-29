@@ -8,7 +8,7 @@ import { ErrorMessage } from "./ErrorMessage";
 import { Panel } from "components/ui/Panel";
 import { Loading } from "./components";
 
-import { ErrorCode } from "lib/errors";
+import type { ErrorCode } from "lib/errors";
 import { PIXEL_SCALE, TEST_FARM } from "features/game/lib/constants";
 import { Verifying } from "./components/Verifying";
 import { Welcome } from "./components/Welcome";
@@ -24,6 +24,7 @@ import { WalletInUse } from "./components/WalletInUse";
 import { LoginSettings } from "./components/LoginSettings";
 import { NPC_WEARABLES } from "lib/npcs";
 import { SystemMessageWidget } from "features/announcements/SystemMessageWidget";
+import { Game3WinnerWidget } from "features/announcements/Game3WinnerWidget";
 
 import plankLogo from "assets/brand/plank_logo.png";
 
@@ -110,6 +111,7 @@ export const Auth: React.FC<Props> = ({ showOfflineModal }) => {
           </Panel>
         )}
         <SystemMessageWidget />
+        <Game3WinnerWidget />
       </Modal>
       {!authState.matches("connected") && !authState.matches("visiting") && (
         <LoginSettings />

@@ -1,43 +1,56 @@
 import {
+  getUnprotectedThreat,
+  getWeatherEvents,
+  getWindfallBonus,
+} from "features/game/lib/weatherItemCover";
+import { getHeavyRainsCropYield } from "features/game/lib/weatherHeavyRains";
+import { hasFeatureAccess } from "lib/flags";
+import type {
   AOE,
   BoostName,
   CriticalHitName,
+  CropFertiliser,
   GameState,
   PlantedCrop,
+  Reward,
+  Skills,
   TemperateSeasonName,
 } from "../../types/game";
 import {
-  Crop,
-  CropName,
+  type Crop,
+  type CropName,
   CROPS,
-  GreenHouseCropName,
+  type GreenHouseCropName,
   isAdvancedCrop,
   isBasicCrop,
   isMediumCrop,
   isOvernightCrop,
 } from "../../types/crops";
-import { SEASONAL_SEEDS, SeedName } from "features/game/types/seeds";
+import { SEASONAL_SEEDS, type SeedName } from "features/game/types/seeds";
 import Decimal from "decimal.js-light";
-import { CropPlot } from "features/game/types/game";
+import type { CropPlot } from "features/game/types/game";
 import { produce } from "immer";
 import {
-  Position,
+  type Position,
   isWithinAOE,
 } from "features/game/expansion/placeable/lib/collisionDetection";
 import {
   isCollectibleBuilt,
   isTemporaryCollectibleActive,
 } from "features/game/lib/collectibleBuilt";
+import {
+  computeReadyAt,
+  getCropFertiliserWindows,
+  getCropPlotBoostWindows,
+} from "features/game/lib/boostWindows";
 import { FACTION_ITEMS } from "features/game/lib/factions";
 import {
   getBudYieldBoosts,
   isPlotCrop,
 } from "features/game/lib/getBudYieldBoosts";
 import { isWearableActive } from "features/game/lib/wearables";
-import {
-  getActiveCalendarEvent,
-  getActiveGuardian,
-} from "features/game/types/calendar";
+import { getActiveCalendarEvent } from "features/game/types/calendar";
+import { getActiveGuardian } from "features/game/lib/getActiveGuardian";
 import { COLLECTIBLES_DIMENSIONS } from "features/game/types/craftables";
 import { RESOURCE_DIMENSIONS } from "features/game/types/resources";
 import { setPrecision } from "lib/utils/formatNumber";
@@ -46,15 +59,20 @@ import { updateBoostUsed } from "features/game/types/updateBoostUsed";
 import cloneDeep from "lodash.clonedeep";
 import {
   canUseYieldBoostAOE,
+  getCropCycleStartedAt,
   isCollectibleOnFarm,
   setAOELastUsed,
 } from "features/game/lib/aoe";
 import { getAffectedWeather } from "./plant";
 import {
   trackFarmActivity,
-  FarmActivityName,
+  type FarmActivityName,
 } from "features/game/types/farmActivity";
 import { isBuffActive } from "features/game/types/buffs";
+import { SKILL_RANKS, getSkillLevel } from "features/game/types/bumpkinSkills";
+import { prngChance } from "lib/prng";
+import { KNOWN_IDS } from "features/game/types";
+import { mfTrack } from "lib/moonforgeAnalytics";
 export type LandExpansionHarvestAction = {
   type: "crop.harvested";
   index: string;
@@ -64,6 +82,7 @@ type Options = {
   state: GameState;
   action: LandExpansionHarvestAction;
   createdAt?: number;
+  farmId?: number;
 };
 
 export const isSummerCrop = (
@@ -99,21 +118,155 @@ export const isWinterCrop = (
   return seasonalSeeds.winter.includes(`${cropName} Seed` as SeedName);
 };
 
-export const isReadyToHarvest = (
-  createdAt: number,
+/**
+ * When a planted crop is ready: `plantedAt` plus `baseDurationMs` of work,
+ * derived live from the crop speed windows and the plot's fertiliser. A crop with
+ * no marker reads as the raw grow time.
+ */
+export const getCropReadyAt = (
   plantedCrop: PlantedCrop,
   cropDetails: Crop,
-) => {
-  return createdAt - plantedCrop.plantedAt >= cropDetails.harvestSeconds * 1000;
+  game: GameState,
+  fertiliser?: CropFertiliser,
+): number => {
+  return computeReadyAt({
+    startedAt: plantedCrop.plantedAt,
+    baseDurationMs:
+      plantedCrop.baseDurationMs ?? cropDetails.harvestSeconds * 1000,
+    windows: [
+      ...getCropPlotBoostWindows(game),
+      ...getCropFertiliserWindows(fertiliser),
+    ],
+  });
 };
 
-export function isCropGrowing(plot: CropPlot) {
+export const isReadyToHarvest = (
+  now: number,
+  plantedCrop: PlantedCrop,
+  cropDetails: Crop,
+  game: GameState,
+  fertiliser?: CropFertiliser,
+) => {
+  return now >= getCropReadyAt(plantedCrop, cropDetails, game, fertiliser);
+};
+
+export function isCropGrowing(plot: CropPlot, game: GameState) {
   const crop = plot.crop;
   if (!crop) return false;
 
   const cropDetails = CROPS[crop.name];
-  return !isReadyToHarvest(Date.now(), crop, cropDetails);
+  return !isReadyToHarvest(
+    Date.now(),
+    crop,
+    cropDetails,
+    game,
+    plot.fertiliser,
+  );
 }
+
+type CropYieldAmountArgs = {
+  crop: CropName | GreenHouseCropName;
+  plot?: CropPlot;
+  game: GameState;
+  createdAt: number;
+  /**
+   * When omitted, all chance-based crit drops resolve to `false`. Use
+   * this for previews / hover tooltips where probabilistic boosts must
+   * not appear.
+   */
+  prngArgs?: { farmId: number; counter: number };
+};
+
+const getMultiplicativeCropYield = ({
+  crop,
+  game,
+  prngArgs,
+}: CropYieldAmountArgs) => {
+  let amount = 1;
+  const boostsUsed: { name: BoostName; value: string }[] = [];
+  const chanceBoostsUsed: { name: BoostName; value: string; chance: number }[] =
+    [];
+
+  const { inventory } = game;
+
+  const itemId = KNOWN_IDS[crop];
+  const criticalDrop = (
+    criticalHitName: CriticalHitName,
+    chance: number,
+    value: string,
+  ) => {
+    if (!prngArgs) {
+      chanceBoostsUsed.push({ name: criticalHitName, value, chance });
+      return false;
+    }
+    return prngChance({ ...prngArgs, itemId, chance, criticalHitName });
+  };
+
+  if (
+    isWearableActive({ name: "Green Amulet", game }) &&
+    criticalDrop("Green Amulet", 10, "x10")
+  ) {
+    amount *= 10;
+    boostsUsed.push({ name: "Green Amulet", value: "x10" });
+  }
+  if (
+    crop === "Cauliflower" &&
+    isCollectibleBuilt({ name: "Golden Cauliflower", game })
+  ) {
+    amount *= 2;
+    boostsUsed.push({ name: "Golden Cauliflower", value: "x2" });
+  }
+
+  if (crop === "Carrot" && isCollectibleBuilt({ name: "Easter Bunny", game })) {
+    amount *= 1.2;
+    boostsUsed.push({ name: "Easter Bunny", value: "x1.2" });
+  }
+
+  if (
+    crop === "Pumpkin" &&
+    isCollectibleBuilt({ name: "Victoria Sisters", game })
+  ) {
+    amount *= 1.2;
+    boostsUsed.push({ name: "Victoria Sisters", value: "x1.2" });
+  }
+
+  if (crop === "Parsnip" && isWearableActive({ name: "Parsnip", game })) {
+    amount *= 1.2;
+    boostsUsed.push({ name: "Parsnip", value: "x1.2" });
+  }
+
+  if (
+    crop === "Beetroot" &&
+    isWearableActive({ name: "Beetroot Amulet", game })
+  ) {
+    amount *= 1.2;
+    boostsUsed.push({ name: "Beetroot Amulet", value: "x1.2" });
+  }
+
+  if (
+    crop === "Sunflower" &&
+    isWearableActive({ name: "Sunflower Amulet", game })
+  ) {
+    amount *= 1.1;
+    boostsUsed.push({ name: "Sunflower Amulet", value: "x1.1" });
+  }
+
+  // Generic crop multipliers
+  const scarecrow = isCollectibleBuilt({ name: "Scarecrow", game });
+  const kuebiko = isCollectibleBuilt({ name: "Kuebiko", game });
+  if (scarecrow || kuebiko) {
+    amount *= 1.2;
+    if (kuebiko) boostsUsed.push({ name: "Kuebiko", value: "x1.2" });
+    else if (scarecrow) boostsUsed.push({ name: "Scarecrow", value: "x1.2" });
+  }
+
+  if (inventory.Coder?.gte(1)) {
+    amount *= 1.2;
+    boostsUsed.push({ name: "Coder", value: "x1.2" });
+  }
+
+  return { amount, boostsUsed, chanceBoostsUsed };
+};
 
 /**
  * Based on items, the output will be different
@@ -123,98 +276,80 @@ export function getCropYieldAmount({
   game,
   plot,
   createdAt,
-  criticalDrop = () => false,
-}: {
-  crop: CropName | GreenHouseCropName;
-  plot?: CropPlot;
-  game: GameState;
-  createdAt: number;
-  criticalDrop?: (name: CriticalHitName) => boolean;
-}): { amount: number; aoe: AOE; boostsUsed: BoostName[] } {
-  let amount = 1;
-  const boostsUsed: BoostName[] = [];
+  prngArgs,
+}: CropYieldAmountArgs): {
+  amount: number;
+  aoe: AOE;
+  boostsUsed: { name: BoostName; value: string }[];
+  chanceBoostsUsed: { name: BoostName; value: string; chance: number }[];
+} {
+  const {
+    amount: multiplicativeAmount,
+    boostsUsed,
+    chanceBoostsUsed,
+  } = getMultiplicativeCropYield({
+    crop,
+    game,
+    plot,
+    createdAt,
+    prngArgs,
+  });
+  let amount = multiplicativeAmount;
 
-  const { inventory, bumpkin, buds, aoe } = game;
+  const { bumpkin, buds, aoe } = game;
   const updatedAoe = cloneDeep(aoe);
   const skills = bumpkin?.skills ?? {};
+  const itemId = KNOWN_IDS[crop];
+  const criticalDrop = (
+    criticalHitName: CriticalHitName,
+    chance: number,
+    value: string,
+  ) => {
+    if (!prngArgs) {
+      chanceBoostsUsed.push({ name: criticalHitName, value, chance });
+      return false;
+    }
+    return prngChance({ ...prngArgs, itemId, chance, criticalHitName });
+  };
 
-  if (isBuffActive({ buff: "Power hour", game })) {
+  if (isBuffActive({ buff: "Power hour", game, now: createdAt })) {
     amount += 0.2;
   }
 
-  // Specific crop multipliers
   if (
-    crop === "Cauliflower" &&
-    isCollectibleBuilt({ name: "Golden Cauliflower", game })
+    crop === "Potato" &&
+    isCollectibleBuilt({ name: "Peeled Potato", game }) &&
+    criticalDrop("Peeled Potato", 20, "+1")
   ) {
-    amount *= 2;
-    boostsUsed.push("Golden Cauliflower");
-  }
-
-  if (crop === "Carrot" && isCollectibleBuilt({ name: "Easter Bunny", game })) {
-    amount *= 1.2;
-    boostsUsed.push("Easter Bunny");
+    amount += 1;
+    boostsUsed.push({ name: "Peeled Potato", value: "+1" });
   }
 
   if (
-    crop === "Pumpkin" &&
-    isCollectibleBuilt({ name: "Victoria Sisters", game })
+    crop === "Potato" &&
+    isCollectibleBuilt({ name: "Potent Potato", game }) &&
+    criticalDrop("Potent Potato", 10 / 3, "+10")
   ) {
-    amount *= 1.2;
-    boostsUsed.push("Victoria Sisters");
-  }
-
-  if (crop === "Parsnip" && isWearableActive({ name: "Parsnip", game })) {
-    amount *= 1.2;
-    boostsUsed.push("Parsnip");
-  }
-
-  if (
-    crop === "Beetroot" &&
-    isWearableActive({ name: "Beetroot Amulet", game })
-  ) {
-    amount *= 1.2;
-    boostsUsed.push("Beetroot Amulet");
+    amount += 10;
+    boostsUsed.push({ name: "Potent Potato", value: "+10" });
   }
 
   if (
     crop === "Sunflower" &&
-    isWearableActive({ name: "Sunflower Amulet", game })
+    isCollectibleBuilt({ name: "Stellar Sunflower", game }) &&
+    criticalDrop("Stellar Sunflower", 10 / 3, "+10")
   ) {
-    amount *= 1.1;
-    boostsUsed.push("Sunflower Amulet");
-  }
-
-  // Generic crop multipliers
-  const scarecrow = isCollectibleBuilt({ name: "Scarecrow", game });
-  const kuebiko = isCollectibleBuilt({ name: "Kuebiko", game });
-  if (scarecrow || kuebiko) {
-    amount *= 1.2;
-    if (kuebiko) boostsUsed.push("Kuebiko");
-    else if (scarecrow) boostsUsed.push("Scarecrow");
-  }
-
-  if (inventory.Coder?.gte(1)) {
-    amount *= 1.2;
-    boostsUsed.push("Coder");
+    amount += 10;
+    boostsUsed.push({ name: "Stellar Sunflower", value: "+10" });
   }
 
   if (
-    isWearableActive({ name: "Green Amulet", game }) &&
-    criticalDrop("Green Amulet")
+    crop === "Radish" &&
+    isCollectibleBuilt({ name: "Radical Radish", game }) &&
+    criticalDrop("Radical Radish", 10 / 3, "+10")
   ) {
-    amount *= 10;
-    boostsUsed.push("Green Amulet");
-  }
-
-  // Specific crop additions
-  if (
-    crop === "Potato" &&
-    isCollectibleBuilt({ name: "Peeled Potato", game }) &&
-    criticalDrop("Peeled Potato")
-  ) {
-    amount += 1;
-    boostsUsed.push("Peeled Potato");
+    amount += 10;
+    boostsUsed.push({ name: "Radical Radish", value: "+10" });
   }
 
   if (crop === "Cabbage") {
@@ -224,17 +359,13 @@ export function getCropYieldAmount({
 
       if (isCollectibleBuilt({ name: "Cabbage Girl", game })) {
         amount += 0.25;
-        boostsUsed.push("Cabbage Girl");
+        boostsUsed.push({ name: "Cabbage Girl", value: "+0.25" });
       }
-      boostsUsed.push("Cabbage Boy");
-    }
-
-    if (!isCollectibleBuilt({ name: "Cabbage Boy", game })) {
+      boostsUsed.push({ name: "Cabbage Boy", value: "+0.25" });
+    } else if (isCollectibleBuilt({ name: "Karkinos", game })) {
       // Yields +0.1 Cabbage with Karkinos
-      if (isCollectibleBuilt({ name: "Karkinos", game })) {
-        amount += 0.1;
-        boostsUsed.push("Karkinos");
-      }
+      amount += 0.1;
+      boostsUsed.push({ name: "Karkinos", value: "+0.1" });
     }
   }
 
@@ -243,12 +374,12 @@ export function getCropYieldAmount({
     isCollectibleBuilt({ name: "Pablo The Bunny", game })
   ) {
     amount += 0.1;
-    boostsUsed.push("Pablo The Bunny");
+    boostsUsed.push({ name: "Pablo The Bunny", value: "+0.1" });
   }
 
   if (crop === "Kale" && isCollectibleBuilt({ name: "Foliant", game })) {
     amount += 0.2;
-    boostsUsed.push("Foliant");
+    boostsUsed.push({ name: "Foliant", value: "+0.2" });
   }
 
   if (
@@ -256,12 +387,12 @@ export function getCropYieldAmount({
     isCollectibleBuilt({ name: "Purple Trail", game })
   ) {
     amount += 0.2;
-    boostsUsed.push("Purple Trail");
+    boostsUsed.push({ name: "Purple Trail", value: "+0.2" });
   }
 
   if (crop === "Eggplant" && isCollectibleBuilt({ name: "Maximus", game })) {
     amount += 1;
-    boostsUsed.push("Maximus");
+    boostsUsed.push({ name: "Maximus", value: "+1" });
   }
 
   if (
@@ -269,7 +400,7 @@ export function getCropYieldAmount({
     isWearableActive({ name: "Eggplant Onesie", game })
   ) {
     amount += 0.1;
-    boostsUsed.push("Eggplant Onesie");
+    boostsUsed.push({ name: "Eggplant Onesie", value: "+0.1" });
   }
 
   if (
@@ -277,27 +408,32 @@ export function getCropYieldAmount({
     isCollectibleBuilt({ name: "Giant Artichoke", game })
   ) {
     amount += 2;
-    boostsUsed.push("Giant Artichoke");
+    boostsUsed.push({ name: "Giant Artichoke", value: "+2" });
   }
 
   if (crop === "Yam" && isCollectibleBuilt({ name: "Giant Yam", game })) {
     amount += 0.5;
-    boostsUsed.push("Giant Yam");
+    boostsUsed.push({ name: "Giant Yam", value: "+0.5" });
   }
 
   if (crop === "Soybean" && isWearableActive({ name: "Tofu Mask", game })) {
     amount += 0.1;
-    boostsUsed.push("Tofu Mask");
+    boostsUsed.push({ name: "Tofu Mask", value: "+0.1" });
   }
 
   if (crop === "Corn" && isWearableActive({ name: "Corn Onesie", game })) {
     amount += 0.1;
-    boostsUsed.push("Corn Onesie");
+    boostsUsed.push({ name: "Corn Onesie", value: "+0.1" });
+  }
+
+  if (crop === "Corn" && isWearableActive({ name: "Corn Silk Hair", game })) {
+    amount += 2;
+    boostsUsed.push({ name: "Corn Silk Hair", value: "+2" });
   }
 
   if (crop === "Wheat" && isWearableActive({ name: "Sickle", game })) {
     amount += 2;
-    boostsUsed.push("Sickle");
+    boostsUsed.push({ name: "Sickle", value: "+2" });
   }
 
   // Barley
@@ -306,77 +442,25 @@ export function getCropYieldAmount({
     isCollectibleBuilt({ name: "Sheaf of Plenty", game })
   ) {
     amount += 2;
-    boostsUsed.push("Sheaf of Plenty");
+    boostsUsed.push({ name: "Sheaf of Plenty", value: "+2" });
   }
 
   if (crop === "Kale" && isCollectibleBuilt({ name: "Giant Kale", game })) {
     amount += 2;
-    boostsUsed.push("Giant Kale");
-  }
-  // Rice
-  if (crop === "Rice" && isWearableActive({ name: "Non La Hat", game })) {
-    amount += 1;
-    boostsUsed.push("Non La Hat");
+    boostsUsed.push({ name: "Giant Kale", value: "+2" });
   }
 
-  if (crop === "Rice" && isCollectibleBuilt({ name: "Rice Panda", game })) {
-    amount += 0.25;
-    boostsUsed.push("Rice Panda");
-  }
-
+  const sproutMixYieldFertiliser = plot?.fertiliser?.name;
   if (
-    isGreenhouseCrop(crop) &&
-    isCollectibleBuilt({ name: "Pharaoh Gnome", game })
+    sproutMixYieldFertiliser === "Sprout Mix" ||
+    sproutMixYieldFertiliser === "Sproutroot Surprise"
   ) {
-    amount += 2;
-    boostsUsed.push("Pharaoh Gnome");
-  }
-
-  // Olive
-  if (crop === "Olive" && isWearableActive({ name: "Olive Shield", game })) {
-    amount += 1;
-    boostsUsed.push("Olive Shield");
-  }
-
-  // Greenhouse Gamble 25% chance of +1 yield
-  if (
-    isGreenhouseCrop(crop) &&
-    skills["Greenhouse Gamble"] &&
-    criticalDrop("Greenhouse Gamble")
-  ) {
-    amount += 1;
-    boostsUsed.push("Greenhouse Gamble");
-  }
-
-  if (plot?.fertiliser?.name === "Sprout Mix") {
     amount += 0.2;
+    boostsUsed.push({ name: sproutMixYieldFertiliser, value: "+0.2" });
     if (isCollectibleBuilt({ name: "Knowledge Crab", game })) {
       amount += 0.2;
-      boostsUsed.push("Knowledge Crab");
+      boostsUsed.push({ name: "Knowledge Crab", value: "+0.2" });
     }
-  }
-
-  if (isGreenhouseCrop(crop) && skills["Glass Room"]) {
-    amount += 0.1;
-    boostsUsed.push("Glass Room");
-  }
-
-  if (isGreenhouseCrop(crop) && skills["Seeded Bounty"]) {
-    amount += 0.5;
-    boostsUsed.push("Seeded Bounty");
-  }
-
-  if (isGreenhouseCrop(crop) && skills["Greasy Plants"]) {
-    amount += 1;
-    boostsUsed.push("Greasy Plants");
-  }
-
-  if (
-    crop === "Olive" &&
-    isWearableActive({ game, name: "Olive Royalty Shirt" })
-  ) {
-    amount += 0.25;
-    boostsUsed.push("Olive Royalty Shirt");
   }
 
   //Seasonal Additions
@@ -386,7 +470,7 @@ export function getCropYieldAmount({
     isWearableActive({ name: "Blossom Ward", game })
   ) {
     amount += 1;
-    boostsUsed.push("Blossom Ward");
+    boostsUsed.push({ name: "Blossom Ward", value: "+1" });
   }
 
   if (
@@ -395,18 +479,24 @@ export function getCropYieldAmount({
     isWearableActive({ name: "Frozen Heart", game })
   ) {
     amount += 1;
-    boostsUsed.push("Frozen Heart");
+    boostsUsed.push({ name: "Frozen Heart", value: "+1" });
   }
 
   // Generic crop additions
   if (isWearableActive({ name: "Infernal Pitchfork", game })) {
     amount += 3;
-    boostsUsed.push("Infernal Pitchfork");
+    boostsUsed.push({ name: "Infernal Pitchfork", value: "+3" });
   }
 
-  if (isTemporaryCollectibleActive({ name: "Legendary Shrine", game })) {
+  if (
+    isTemporaryCollectibleActive({
+      name: "Legendary Shrine",
+      game,
+      now: createdAt,
+    })
+  ) {
     amount += 1;
-    boostsUsed.push("Legendary Shrine");
+    boostsUsed.push({ name: "Legendary Shrine", value: "+1" });
   }
 
   //Faction Quiver
@@ -419,16 +509,17 @@ export function getCropYieldAmount({
     })
   ) {
     amount += 0.25;
-    boostsUsed.push(FACTION_ITEMS[factionName].wings);
+    boostsUsed.push({ name: FACTION_ITEMS[factionName].wings, value: "+0.25" });
   }
 
   const { yieldBoost, budUsed } = getBudYieldBoosts(buds ?? {}, crop);
   amount += yieldBoost;
-  if (budUsed) boostsUsed.push(budUsed);
+  if (budUsed)
+    boostsUsed.push({ name: budUsed, value: `+${yieldBoost.toString()}` });
 
   if (isOvernightCrop(crop) && isCollectibleBuilt({ name: "Hoot", game })) {
     amount += 0.5;
-    boostsUsed.push("Hoot");
+    boostsUsed.push({ name: "Hoot", value: "+0.5" });
   }
 
   if (
@@ -458,21 +549,86 @@ export function getCropYieldAmount({
         updatedAoe,
         "Scary Mike",
         { dx, dy },
-        CROPS[crop].harvestSeconds * 1000 - (plot?.crop?.boostedTime ?? 0),
-        createdAt,
+        plot?.crop ? getCropCycleStartedAt(plot.crop) : createdAt,
       );
 
       if (canUseAoe) {
         setAOELastUsed(updatedAoe, "Scary Mike", { dx, dy }, createdAt);
 
-        if (game.bumpkin.skills["Horror Mike"]) {
-          amount = amount + 0.3;
-          boostsUsed.push("Horror Mike");
+        const horrorMikeLevel = getSkillLevel(skills, "Horror Mike");
+        if (horrorMikeLevel) {
+          // Base Scary Mike +0.2 plus the skill's marginal bonus, rounded to
+          // avoid float drift (0.2 + 0.1 = 0.30000000000000004).
+          const total =
+            Math.round(
+              (0.2 + SKILL_RANKS["Horror Mike"].aoeYield[horrorMikeLevel - 1]) *
+                100,
+            ) / 100;
+          amount = amount + total;
+          boostsUsed.push({ name: "Horror Mike", value: `+${total}` });
         } else {
           amount = amount + 0.2;
+          boostsUsed.push({ name: "Scary Mike", value: "+0.2" });
         }
       }
-      boostsUsed.push("Scary Mike");
+    }
+  }
+
+  // Chonky Scarecrow: adds a rank-scaled yield to basic crops inside the Basic
+  // Scarecrow AOE. This is net-new (the collectible itself only reduces growth
+  // time), and rank 1 grants no yield, so we skip when the bonus is 0. Uses a
+  // dedicated "Chonky Scarecrow" cooldown slot so it never clobbers the Basic
+  // Scarecrow growth-time AOE's slot.
+  const chonkyScarecrowLevel = getSkillLevel(skills, "Chonky Scarecrow");
+  if (
+    chonkyScarecrowLevel &&
+    SKILL_RANKS["Chonky Scarecrow"].aoeYield[chonkyScarecrowLevel - 1] > 0 &&
+    isCollectibleOnFarm({ name: "Basic Scarecrow", game }) &&
+    isPlotCrop(crop) &&
+    isBasicCrop(crop) &&
+    plot &&
+    plot.x !== undefined &&
+    plot.y !== undefined
+  ) {
+    const coordinates = game.collectibles["Basic Scarecrow"]![0].coordinates!;
+
+    const plotPosition = {
+      x: plot.x,
+      y: plot.y,
+      ...RESOURCE_DIMENSIONS["Crop Plot"],
+    };
+
+    const basicScarecrowPosition = {
+      ...COLLECTIBLES_DIMENSIONS["Basic Scarecrow"],
+      ...coordinates,
+    };
+
+    if (
+      isWithinAOE(
+        "Basic Scarecrow",
+        basicScarecrowPosition,
+        plotPosition,
+        skills,
+      )
+    ) {
+      const dx = plot.x - coordinates.x;
+      const dy = plot.y - coordinates.y;
+
+      const canUseAoe = canUseYieldBoostAOE(
+        updatedAoe,
+        "Chonky Scarecrow",
+        { dx, dy },
+        plot?.crop ? getCropCycleStartedAt(plot.crop) : createdAt,
+      );
+
+      if (canUseAoe) {
+        setAOELastUsed(updatedAoe, "Chonky Scarecrow", { dx, dy }, createdAt);
+
+        const bonus =
+          SKILL_RANKS["Chonky Scarecrow"].aoeYield[chonkyScarecrowLevel - 1];
+        amount = amount + bonus;
+        boostsUsed.push({ name: "Chonky Scarecrow", value: `+${bonus}` });
+      }
     }
   }
 
@@ -507,15 +663,14 @@ export function getCropYieldAmount({
         updatedAoe,
         "Sir Goldensnout",
         { dx, dy },
-        CROPS[crop].harvestSeconds * 1000 - (plot?.crop?.boostedTime ?? 0),
-        createdAt,
+        plot?.crop ? getCropCycleStartedAt(plot.crop) : createdAt,
       );
 
       if (canUseAoe) {
         setAOELastUsed(updatedAoe, "Sir Goldensnout", { dx, dy }, createdAt);
         amount = amount + 0.5;
       }
-      boostsUsed.push("Sir Goldensnout");
+      boostsUsed.push({ name: "Sir Goldensnout", value: "+0.5" });
     }
   }
 
@@ -556,8 +711,7 @@ export function getCropYieldAmount({
         updatedAoe,
         "Laurie the Chuckle Crow",
         { dx, dy },
-        CROPS[crop].harvestSeconds * 1000 - (plot.crop?.boostedTime ?? 0),
-        createdAt,
+        plot?.crop ? getCropCycleStartedAt(plot.crop) : createdAt,
       );
 
       if (canUseAoe) {
@@ -567,14 +721,23 @@ export function getCropYieldAmount({
           { dx, dy },
           createdAt,
         );
-        if (game.bumpkin.skills["Laurie's Gains"]) {
-          amount = amount + 0.3;
-          boostsUsed.push("Laurie's Gains");
+        const lauriesGainsLevel = getSkillLevel(skills, "Laurie's Gains");
+        if (lauriesGainsLevel) {
+          // Base Laurie +0.2 plus the skill's marginal bonus, rounded to avoid
+          // float drift (0.2 + 0.1 = 0.30000000000000004).
+          const total =
+            Math.round(
+              (0.2 +
+                SKILL_RANKS["Laurie's Gains"].aoeYield[lauriesGainsLevel - 1]) *
+                100,
+            ) / 100;
+          amount = amount + total;
+          boostsUsed.push({ name: "Laurie's Gains", value: `+${total}` });
         } else {
           amount = amount + 0.2;
+          boostsUsed.push({ name: "Laurie the Chuckle Crow", value: "+0.2" });
         }
       }
-      boostsUsed.push("Laurie the Chuckle Crow");
     }
   }
 
@@ -607,15 +770,14 @@ export function getCropYieldAmount({
         updatedAoe,
         "Queen Cornelia",
         { dx, dy },
-        CROPS[crop].harvestSeconds * 1000 - (plot?.crop?.boostedTime ?? 0),
-        createdAt,
+        plot?.crop ? getCropCycleStartedAt(plot.crop) : createdAt,
       );
 
       if (canUseAoe) {
         setAOELastUsed(updatedAoe, "Queen Cornelia", { dx, dy }, createdAt);
         amount = amount + 1;
       }
-      boostsUsed.push("Queen Cornelia");
+      boostsUsed.push({ name: "Queen Cornelia", value: "+1" });
     }
   }
 
@@ -665,25 +827,24 @@ export function getCropYieldAmount({
         updatedAoe,
         "Gnome",
         { dx, dy },
-        CROPS[crop].harvestSeconds * 1000 - (plot?.crop?.boostedTime ?? 0),
-        createdAt,
+        plot?.crop ? getCropCycleStartedAt(plot.crop) : createdAt,
       );
       if (canUseAoe) {
         setAOELastUsed(updatedAoe, "Gnome", { dx, dy }, createdAt);
         amount += 10;
       }
-      boostsUsed.push("Gnome");
+      boostsUsed.push({ name: "Gnome", value: "+10" });
     }
   }
 
   if (crop === "Corn" && isCollectibleBuilt({ name: "Poppy", game })) {
     amount += 0.1;
-    boostsUsed.push("Poppy");
+    boostsUsed.push({ name: "Poppy", value: "+0.1" });
   }
 
   if (crop === "Pumpkin" && isCollectibleBuilt({ name: "Freya Fox", game })) {
     amount += 0.5;
-    boostsUsed.push("Freya Fox");
+    boostsUsed.push({ name: "Freya Fox", value: "+0.5" });
   }
 
   if (
@@ -691,7 +852,7 @@ export function getCropYieldAmount({
     isCollectibleBuilt({ name: "Lab Grown Carrot", game })
   ) {
     amount += 0.2;
-    boostsUsed.push("Lab Grown Carrot");
+    boostsUsed.push({ name: "Lab Grown Carrot", value: "+0.2" });
   }
 
   if (
@@ -699,7 +860,7 @@ export function getCropYieldAmount({
     isCollectibleBuilt({ name: "Lab Grown Pumpkin", game })
   ) {
     amount += 0.3;
-    boostsUsed.push("Lab Grown Pumpkin");
+    boostsUsed.push({ name: "Lab Grown Pumpkin", value: "+0.3" });
   }
 
   if (
@@ -707,100 +868,91 @@ export function getCropYieldAmount({
     isCollectibleBuilt({ name: "Lab Grown Radish", game })
   ) {
     amount += 0.4;
-    boostsUsed.push("Lab Grown Radish");
-  }
-
-  if (
-    crop === "Potato" &&
-    isCollectibleBuilt({ name: "Potent Potato", game }) &&
-    criticalDrop("Potent Potato")
-  ) {
-    amount += 10;
-    boostsUsed.push("Potent Potato");
-  }
-
-  if (
-    crop === "Sunflower" &&
-    isCollectibleBuilt({ name: "Stellar Sunflower", game }) &&
-    criticalDrop("Stellar Sunflower")
-  ) {
-    amount += 10;
-    boostsUsed.push("Stellar Sunflower");
-  }
-
-  if (
-    crop === "Radish" &&
-    isCollectibleBuilt({ name: "Radical Radish", game }) &&
-    criticalDrop("Radical Radish")
-  ) {
-    amount += 10;
-    boostsUsed.push("Radical Radish");
+    boostsUsed.push({ name: "Lab Grown Radish", value: "+0.4" });
   }
 
   if (plot?.beeSwarm) {
-    let beeSwarmBonus = 0.2;
-    if (skills["Pollen Power Up"]) {
-      beeSwarmBonus += 0.1;
-      boostsUsed.push("Pollen Power Up");
+    const count = plot.beeSwarm.count;
+    let perSwarm = 0.2;
+    boostsUsed.push({
+      name: "Bee Swarm Bonus",
+      value: `+${(0.2 * count).toFixed(1)}`,
+    });
+    const pollenPowerUpLevel = getSkillLevel(skills, "Pollen Power Up");
+    if (pollenPowerUpLevel) {
+      const bonus =
+        SKILL_RANKS["Pollen Power Up"].ranks[pollenPowerUpLevel - 1];
+      perSwarm += bonus;
+      boostsUsed.push({
+        name: "Pollen Power Up",
+        // toFixed(2) then back to Number to drop float noise AND trailing
+        // zeros, so rank 1 still reads "+0.1" (not "+0.10").
+        value: `+${Number((bonus * count).toFixed(2))}`,
+      });
     }
-    // Multiply by the amount of stacked beeswarms
-    beeSwarmBonus *= plot.beeSwarm.count;
-    amount += beeSwarmBonus;
+    amount += perSwarm * count;
   }
 
   if (crop === "Soybean" && isCollectibleBuilt({ name: "Soybliss", game })) {
     amount += 1;
-    boostsUsed.push("Soybliss");
+    boostsUsed.push({ name: "Soybliss", value: "+1" });
   }
 
-  if (skills["Young Farmer"] && isBasicCrop(crop)) {
-    amount += 0.1;
-    boostsUsed.push("Young Farmer");
+  const youngFarmerLevel = getSkillLevel(skills, "Young Farmer");
+  if (youngFarmerLevel && isBasicCrop(crop)) {
+    const v = SKILL_RANKS["Young Farmer"].ranks[youngFarmerLevel - 1];
+    amount += v;
+    boostsUsed.push({ name: "Young Farmer", value: `+${v}` });
   }
 
-  if (skills["Experienced Farmer"] && isMediumCrop(crop)) {
-    amount += 0.1;
-    boostsUsed.push("Experienced Farmer");
+  const experiencedFarmerLevel = getSkillLevel(skills, "Experienced Farmer");
+  if (experiencedFarmerLevel && isMediumCrop(crop)) {
+    const v =
+      SKILL_RANKS["Experienced Farmer"].ranks[experiencedFarmerLevel - 1];
+    amount += v;
+    boostsUsed.push({ name: "Experienced Farmer", value: `+${v}` });
   }
 
-  if (skills["Old Farmer"] && isAdvancedCrop(crop)) {
-    amount += 0.1;
-    boostsUsed.push("Old Farmer");
+  const oldFarmerLevel = getSkillLevel(skills, "Old Farmer");
+  if (oldFarmerLevel && isAdvancedCrop(crop)) {
+    const v = SKILL_RANKS["Old Farmer"].ranks[oldFarmerLevel - 1];
+    amount += v;
+    boostsUsed.push({ name: "Old Farmer", value: `+${v}` });
   }
 
-  if (skills["Acre Farm"] && isAdvancedCrop(crop)) {
-    amount += 1;
-    boostsUsed.push("Acre Farm");
+  const acreFarmLevel = getSkillLevel(skills, "Acre Farm");
+  if (acreFarmLevel) {
+    const { buff, debuff } = SKILL_RANKS["Acre Farm"];
+    const up = buff[acreFarmLevel - 1];
+    const down = debuff[acreFarmLevel - 1];
+    if (isAdvancedCrop(crop)) {
+      amount += up;
+      boostsUsed.push({ name: "Acre Farm", value: `+${up}` });
+    }
+    if (isMediumCrop(crop) || isBasicCrop(crop)) {
+      amount -= down;
+      boostsUsed.push({ name: "Acre Farm", value: `-${down}` });
+    }
   }
 
-  if (skills["Acre Farm"] && isMediumCrop(crop)) {
-    amount -= 0.5;
-    boostsUsed.push("Acre Farm");
-  }
-
-  if (skills["Acre Farm"] && isBasicCrop(crop)) {
-    amount -= 0.5;
-    boostsUsed.push("Acre Farm");
-  }
-
-  if (skills["Hectare Farm"] && isAdvancedCrop(crop)) {
-    amount -= 0.5;
-    boostsUsed.push("Hectare Farm");
-  }
-
-  if (skills["Hectare Farm"] && isMediumCrop(crop)) {
-    amount += 1;
-    boostsUsed.push("Hectare Farm");
-  }
-
-  if (skills["Hectare Farm"] && isBasicCrop(crop)) {
-    amount += 1;
-    boostsUsed.push("Hectare Farm");
+  const hectareFarmLevel = getSkillLevel(skills, "Hectare Farm");
+  if (hectareFarmLevel) {
+    const { buff, debuff } = SKILL_RANKS["Hectare Farm"];
+    const up = buff[hectareFarmLevel - 1];
+    const down = debuff[hectareFarmLevel - 1];
+    if (isMediumCrop(crop) || isBasicCrop(crop)) {
+      amount += up;
+      boostsUsed.push({ name: "Hectare Farm", value: `+${up}` });
+    }
+    if (isAdvancedCrop(crop)) {
+      amount -= down;
+      boostsUsed.push({ name: "Hectare Farm", value: `-${down}` });
+    }
   }
 
   if (isCollectibleBuilt({ game, name: "Giant Onion" }) && crop === "Onion") {
     amount += 3;
-    boostsUsed.push("Giant Onion");
+    boostsUsed.push({ name: "Giant Onion", value: "+3" });
   }
 
   /**
@@ -808,48 +960,157 @@ export function getCropYieldAmount({
    * Calendar events should be applied below this comment
    */
 
-  // Insect plague
-  const isInsectPlagueActive =
-    getActiveCalendarEvent({ calendar: game.calendar }) === "insectPlague";
-  const isProtected = game.calendar.insectPlague?.protected;
+  // Insect plague (calendar, Weather flag off): ×0.5 on the boosted yield.
+  if (!hasFeatureAccess(game, "WEATHER")) {
+    const isInsectPlagueActive =
+      getActiveCalendarEvent({ calendar: game.calendar }) === "insectPlague";
+    const isProtected = game.calendar.insectPlague?.protected;
 
-  if (isInsectPlagueActive && !isProtected) {
-    amount = amount * 0.5;
+    if (isInsectPlagueActive && !isProtected) {
+      amount = amount * 0.5;
+    }
   }
 
-  if (
+  if (hasFeatureAccess(game, "WEATHER")) {
+    // Weather Bountiful Harvest: a flat bonus per harvest.
+    const windfall = getWindfallBonus({
+      game,
+      name: "bountifulHarvest",
+      events: getWeatherEvents(game),
+      now: createdAt,
+    });
+    if (windfall.amount) {
+      // Decimal, so 2.3 + 0.4 is 2.7 rather than 2.6999999999999997.
+      amount = new Decimal(amount).add(windfall.amount).toNumber();
+      boostsUsed.push({
+        name: windfall.guardian ?? "bountifulHarvest",
+        value: `+${windfall.amount}`,
+      });
+    }
+
+    // Weather Heavy Rains: a flat change per harvest (Merino Wool Insulation
+    // / Guardian).
+    const rains = getHeavyRainsCropYield({
+      game,
+      events: getWeatherEvents(game),
+      at: createdAt,
+    });
+    amount = new Decimal(amount).add(rains.amount).toNumber();
+    rains.boostsUsed.forEach((name) =>
+      boostsUsed.push({ name, value: `+${rains.amount}` }),
+    );
+  } else if (
     getActiveCalendarEvent({ calendar: game.calendar }) === "bountifulHarvest"
   ) {
     amount += 1;
+    boostsUsed.push({ name: "bountifulHarvest", value: "+1" });
     const { activeGuardian } = getActiveGuardian({
       game,
     });
     if (activeGuardian) {
       amount += 1;
-      boostsUsed.push(activeGuardian);
+      boostsUsed.push({ name: activeGuardian, value: "+1" });
     }
+  }
+
+  // Weather insect plague: the final ×0.5, after every bonus above (Pest Smoker
+  // / Guardian cover). Greenhouse crops are halved in
+  // getGreenhouseCropYieldAmount instead, after their Greenhouse bonuses.
+  if (
+    hasFeatureAccess(game, "WEATHER") &&
+    !isGreenhouseCrop(crop) &&
+    getUnprotectedThreat({
+      game,
+      name: "insectPlague",
+      events: getWeatherEvents(game),
+      now: createdAt,
+    })
+  ) {
+    amount = amount * 0.5;
   }
 
   return {
     amount: Number(setPrecision(amount)),
     aoe: updatedAoe,
     boostsUsed,
+    chanceBoostsUsed,
   };
+}
+
+/**
+ * A random reward of items. Opened on harvest.
+ */
+export function getReward({
+  crop,
+  skills,
+  prngArgs,
+}: {
+  crop: CropName | GreenHouseCropName;
+  skills: Skills;
+  prngArgs: { farmId: number; counter: number };
+}): {
+  reward: Reward | undefined;
+  boostUsed: { name: BoostName; value: string }[];
+} {
+  const items: Reward["items"] = [];
+  const boostUsed: { name: BoostName; value: string }[] = [];
+  const itemId = KNOWN_IDS[crop];
+
+  const getPrngChance = (criticalHitName: CriticalHitName, chance: number) =>
+    prngChance({
+      ...prngArgs,
+      itemId,
+      chance,
+      criticalHitName,
+    });
+
+  const goldenSunflowerLevel = getSkillLevel(skills, "Golden Sunflower");
+  if (
+    goldenSunflowerLevel &&
+    crop === "Sunflower" &&
+    getPrngChance(
+      "Golden Sunflower",
+      SKILL_RANKS["Golden Sunflower"].ranks[goldenSunflowerLevel - 1],
+    )
+  ) {
+    items.push({
+      amount: 0.35,
+      name: "Gold",
+    });
+    boostUsed.push({ name: "Golden Sunflower", value: "+0.35" });
+  }
+
+  // 1 out of 20 chance
+  if (getPrngChance(crop, 5)) {
+    const seedName: SeedName = `${crop} Seed`;
+    const amount = getPrngChance(seedName, 50) ? 2 : 3;
+    // Return the same seed for them as a reward
+    items.push({
+      amount,
+      name: seedName,
+    });
+  }
+
+  return items.length > 0
+    ? { reward: { items }, boostUsed }
+    : { reward: undefined, boostUsed };
 }
 
 export function harvestCropFromPlot({
   plotId,
   game,
   createdAt,
+  farmId,
 }: {
   plotId: string;
   game: GameState;
   createdAt: number;
+  farmId: number;
 }): {
   updatedPlot: CropPlot;
   amount: number;
   aoe: AOE;
-  boostsUsed: BoostName[];
+  boostsUsed: { name: BoostName; value: string }[];
   cropName: CropName;
 } {
   const { crops: plots, bumpkin } = game;
@@ -864,9 +1125,17 @@ export function harvestCropFromPlot({
     throw new Error("Plot does not exist");
   }
 
+  // A lifted plot keeps growing while it sits in the inventory - the pause is
+  // only applied when it is placed back down, so harvesting an unplaced plot
+  // would side-step it entirely.
+  if (plot.x === undefined && plot.y === undefined) {
+    throw new Error("Plot is not placed");
+  }
+
   const cropAffectedBy = getAffectedWeather({
     id: plotId,
     game,
+    createdAt,
   });
 
   if (cropAffectedBy) {
@@ -877,23 +1146,43 @@ export function harvestCropFromPlot({
     throw new Error("Nothing was planted");
   }
 
-  const { name: cropName, plantedAt, reward, criticalHit = {} } = plot.crop;
+  const { name: cropName } = plot.crop;
 
-  const { amount, aoe, boostsUsed } = plot.crop.amount
+  const counter = game.farmActivity[`${cropName} Harvested`] ?? 0;
+
+  const {
+    amount,
+    aoe,
+    boostsUsed: cropYieldBoostsUsed,
+  } = plot.crop.amount
     ? { amount: plot.crop.amount, aoe: game.aoe, boostsUsed: [] }
     : getCropYieldAmount({
         crop: cropName,
         game,
         plot,
         createdAt,
-        criticalDrop: (name) => !!(criticalHit[name] ?? 0),
+        prngArgs: { farmId, counter },
       });
 
-  const { harvestSeconds } = CROPS[cropName];
-
-  if (createdAt - plantedAt < harvestSeconds * 1000) {
+  if (
+    !isReadyToHarvest(
+      createdAt,
+      plot.crop,
+      CROPS[cropName],
+      game,
+      plot.fertiliser,
+    )
+  ) {
     throw new Error("Not ready");
   }
+
+  const { reward, boostUsed: rewardBoostsUsed } = plot.crop.reward
+    ? { reward: plot.crop.reward, boostUsed: [] }
+    : getReward({
+        crop: cropName,
+        skills: bumpkin.skills ?? {},
+        prngArgs: { farmId, counter },
+      });
 
   if (reward) {
     if (reward.coins) {
@@ -927,7 +1216,7 @@ export function harvestCropFromPlot({
     updatedPlot,
     amount,
     aoe,
-    boostsUsed,
+    boostsUsed: [...cropYieldBoostsUsed, ...rewardBoostsUsed],
     cropName,
   };
 }
@@ -936,6 +1225,7 @@ export function harvest({
   state,
   action,
   createdAt = Date.now(),
+  farmId = 0,
 }: Options): GameState {
   return produce(state, (stateCopy) => {
     const { crops: plots } = stateCopy;
@@ -945,6 +1235,7 @@ export function harvest({
         plotId: action.index,
         game: stateCopy,
         createdAt,
+        farmId,
       });
 
     stateCopy.aoe = aoe;
@@ -961,6 +1252,8 @@ export function harvest({
       boostNames: boostsUsed,
       createdAt,
     });
+
+    mfTrack("crop_harvested", { crop_type: cropName, amount });
 
     return stateCopy;
   });

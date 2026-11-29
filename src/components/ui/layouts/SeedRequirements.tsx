@@ -1,30 +1,56 @@
 import Decimal from "decimal.js-light";
 import { INVENTORY_LIMIT } from "features/game/lib/constants";
-import { getBumpkinLevel } from "features/game/lib/level";
 import {
+  getAscensionLevel,
+  type LevelRequirement,
+} from "features/game/lib/level";
+import type {
   GameState,
   InventoryItemName,
   TemperateSeasonName,
 } from "features/game/types/game";
-import { ITEM_DETAILS } from "features/game/types/images";
+import {
+  ITEM_DETAILS,
+  getTranslatedItemName,
+} from "features/game/types/images";
 import React, { type JSX } from "react";
 import { Label } from "../Label";
 import { RequirementLabel } from "../RequirementsLabel";
 import { SquareIcon } from "../SquareIcon";
-import { formatDateRange } from "lib/utils/time";
+import { formatDateRange, secondsToString } from "lib/utils/time";
 import { SUNNYSIDE } from "assets/sunnyside";
+import classNames from "classnames";
+import {
+  getPreActionDisplay,
+  isPreActionBoosted,
+} from "features/game/lib/timerDisplay";
+import { getCropMachineBoostWindows } from "features/game/lib/boostWindows";
+import {
+  getBoostContributionEntries,
+  countNamedBoosts,
+  type BoostPanelEntry,
+  getCropMachineBoostContributions,
+} from "features/game/lib/boostContributions";
 import emptyPot from "assets/greenhouse/greenhouse_pot.webp";
 import flowerBed from "assets/flowers/empty_flowerbed.webp";
 
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { ITEM_ICONS } from "features/island/hud/components/inventory/Chest";
-import { Seed, SeedName, SEEDS } from "features/game/types/seeds";
+import { type Seed, type SeedName, SEEDS } from "features/game/types/seeds";
 import {
-  CropName,
+  type CropName,
+  type CropSeedName,
   getCropCategory,
-  ProduceName,
+  type ProduceName,
 } from "features/game/types/crops";
 import { getCurrentBiome } from "features/island/biomes/biomes";
+import { BoostsDisplay } from "./BoostsDisplay";
+import {
+  calculateCropTime,
+  CROP_MACHINE_PLOTS,
+} from "features/game/events/landExpansion/supplyCropMachine";
+import { useActiveBuff } from "features/game/types/buffs";
+import { useNow } from "lib/utils/hooks/useNow";
 
 /**
  * The props for the details for items.
@@ -72,8 +98,15 @@ interface RequirementsProps {
   coins?: number;
   showCoinsIfFree?: boolean;
   harvests?: HarvestsRequirementProps;
-  timeSeconds?: number;
-  level?: number;
+  time?: {
+    seconds: number;
+    /** Named boosts, and the time a Flood adds (`getSlowdownEntries`). */
+    boostsUsed: BoostPanelEntry[];
+    /** A Flood made the time longer (see `getPreActionDisplay`). */
+    isSlowed?: boolean;
+  };
+  baseTimeSeconds?: number;
+  level?: LevelRequirement;
   restriction?: {
     icon: string;
     text: string;
@@ -102,6 +135,8 @@ interface Props {
   actionView?: JSX.Element;
   label?: JSX.Element;
   validSeeds: SeedName[];
+  setShowBoosts: (show: boolean) => void;
+  showBoosts: boolean;
 }
 
 function getDetails(
@@ -124,7 +159,7 @@ function getDetails(
       ITEM_ICONS(game.season.season, getCurrentBiome(game.island))[
         details.item
       ] ?? ITEM_DETAILS[details.item].image,
-    name: details.item,
+    name: getTranslatedItemName(details.item),
     limit: limit as Decimal,
   };
 }
@@ -150,8 +185,30 @@ export const SeedRequirements: React.FC<Props> = ({
   actionView,
   label,
   validSeeds,
+  setShowBoosts,
+  showBoosts,
 }) => {
   const { t } = useAppTranslation();
+  const isSeedCropMachine = (seed: SeedName): seed is CropSeedName =>
+    !!details.cropMachineSeeds?.includes(seed);
+
+  const isCropMachineSeed = isSeedCropMachine(details.item);
+
+  // Tick live when a countdown is shown (Chapter Crop Week seed), and for a
+  // crop-machine seed, whose grow time depends on a temporary boost (Tortoise
+  // Shrine) that can expire while the panel is open — that clock must not stop
+  // at the countdown's end. Otherwise the whole panel (incl. boosts) needlessly
+  // re-renders every second.
+  const now = useNow({
+    live: !!details.from || isCropMachineSeed,
+    autoEndAt: isCropMachineSeed ? undefined : details.to?.getTime(),
+  });
+  const { isActive: isPowerHourActive, remainingTime: powerHourRemainingTime } =
+    useActiveBuff({
+      buff: "Power hour",
+      game: gameState,
+    });
+
   const getStock = () => {
     if (!stock) return <></>;
 
@@ -180,7 +237,6 @@ export const SeedRequirements: React.FC<Props> = ({
   };
 
   const inSeasonSeeds = validSeeds.includes(details.item);
-  const isCropMachineSeed = details.cropMachineSeeds?.includes(details.item);
 
   const getItemDetail = () => {
     const { image: icon, name } = getDetails(gameState, details);
@@ -233,23 +289,167 @@ export const SeedRequirements: React.FC<Props> = ({
 
   const getRequirements = () => {
     if (!requirements) return <></>;
+    const { coins, showCoinsIfFree, harvests, time, baseTimeSeconds, level } =
+      requirements;
+
+    // Named boosts are already folded into `time.seconds` and can be itemised; a
+    // live speed window shows as a shorter projected time but has no name to
+    // list, so it must not make the block clickable on its own.
+    const hasNamedBoosts = countNamedBoosts(time?.boostsUsed ?? []) > 0;
+    const isTimeBoosted =
+      !!time &&
+      isPreActionBoosted({
+        displaySeconds: time.seconds,
+        baseSeconds: baseTimeSeconds,
+        hasNamedBoosts,
+        isSlowed: time.isSlowed,
+      });
+
+    // A plain render helper, not a nested component: a component declared here
+    // is a new type every render, so each `now` tick would remount the subtree
+    // and replay the boosts panel's appear transition (it flashes every second).
+    const getRequirementLabels = () => {
+      if (isSeedCropMachine(details.item)) {
+        const cropMachinePackSize = CROP_MACHINE_PLOTS(gameState);
+
+        // A pack supplied now WILL be windowed — the supply event converts the
+        // machine. The Tortoise is then a live window rather than a baked ×0.9:
+        // `calculateCropTime` leaves it out of the duration, and it is credited
+        // over the grow instead.
+        const cropMachineTime = calculateCropTime(
+          { type: details.item, amount: cropMachinePackSize },
+          gameState,
+        );
+        const cropMachineSeconds = cropMachineTime.milliSeconds / 1000;
+        const cropMachineBaseTime = baseTimeSeconds;
+
+        // Name the windowed Tortoise by the time it actually saves ("-1hr
+        // 12mins Tortoise Shrine"), matching every other windowed boost in the
+        // seed shop, instead of the legacy "x0.9" multiplier.
+        const cropMachineBoostsUsed = [
+          ...cropMachineTime.boostUsed,
+          ...getBoostContributionEntries({
+            contributions: getCropMachineBoostContributions(gameState),
+            seconds: cropMachineSeconds,
+            at: now,
+            formatSeconds: (seconds) =>
+              secondsToString(seconds, { length: "medium" }),
+          }),
+        ];
+
+        const {
+          displaySeconds: cropMachineDisplaySeconds,
+          hasNamedBoosts: cropMachineHasNamedBoosts,
+          isBoosted: isCropMachineTimeBoosted,
+        } = getPreActionDisplay({
+          seconds: cropMachineSeconds,
+          baseSeconds: cropMachineBaseTime,
+          namedBoostCount: cropMachineBoostsUsed.length,
+          windows: getCropMachineBoostWindows(gameState),
+          at: now,
+        });
+
+        return (
+          <div
+            className={classNames("flex flex-col items-center", {
+              "cursor-pointer": cropMachineHasNamedBoosts,
+            })}
+            onClick={
+              cropMachineHasNamedBoosts
+                ? () => setShowBoosts(!showBoosts)
+                : undefined
+            }
+          >
+            <p className="text-xxs">{`Time to grow ${cropMachinePackSize}x: `}</p>
+            {isCropMachineTimeBoosted && (
+              <RequirementLabel
+                type="time"
+                waitSeconds={cropMachineDisplaySeconds}
+                boosted
+              />
+            )}
+            {!!cropMachineBaseTime && (
+              <RequirementLabel
+                type="time"
+                waitSeconds={cropMachineBaseTime}
+                strikethrough={isCropMachineTimeBoosted}
+              />
+            )}
+            {!!cropMachineBaseTime && (
+              <BoostsDisplay
+                boosts={cropMachineBoostsUsed}
+                base={{
+                  value: secondsToString(cropMachineBaseTime, {
+                    length: "medium",
+                    removeTrailingZeros: true,
+                  }),
+                  icon: SUNNYSIDE.icons.stopwatch,
+                }}
+                show={showBoosts}
+                state={gameState}
+                onClick={() => setShowBoosts(!showBoosts)}
+              />
+            )}
+          </div>
+        );
+      }
+
+      return (
+        <div
+          className={classNames("flex flex-col items-center", {
+            "cursor-pointer": hasNamedBoosts,
+          })}
+          onClick={
+            hasNamedBoosts ? () => setShowBoosts(!showBoosts) : undefined
+          }
+        >
+          {!!time && isTimeBoosted && (
+            <RequirementLabel type="time" waitSeconds={time.seconds} boosted />
+          )}
+          {!!baseTimeSeconds && (
+            <RequirementLabel
+              type="time"
+              // Unboosted, show the real time: a Flood can make it longer.
+              waitSeconds={
+                isTimeBoosted
+                  ? baseTimeSeconds
+                  : (time?.seconds ?? baseTimeSeconds)
+              }
+              strikethrough={isTimeBoosted}
+            />
+          )}
+          {!!baseTimeSeconds && (
+            <BoostsDisplay
+              boosts={time?.boostsUsed ?? []}
+              base={{
+                value: secondsToString(baseTimeSeconds, {
+                  length: "medium",
+                  removeTrailingZeros: true,
+                }),
+                icon: SUNNYSIDE.icons.stopwatch,
+              }}
+              show={hasNamedBoosts && showBoosts}
+              state={gameState}
+              onClick={() => setShowBoosts(!showBoosts)}
+            />
+          )}
+        </div>
+      );
+    };
 
     return (
       <div className="w-full mb-2 flex justify-center gap-x-3 gap-y-0 flex-wrap sm:flex-col sm:items-center sm:flex-nowrap my-1">
         {/* Time requirement display */}
-        {!!requirements.timeSeconds && (
-          <RequirementLabel
-            type="time"
-            waitSeconds={requirements.timeSeconds}
-          />
-        )}
-
+        {getRequirementLabels()}
         {/* Level requirement */}
-        {!!requirements.level && (
+        {!!level && (
           <RequirementLabel
             type="level"
-            currentLevel={getBumpkinLevel(gameState.bumpkin?.experience ?? 0)}
-            requirement={requirements.level}
+            currentLevel={getAscensionLevel({
+              experience: gameState.bumpkin.experience ?? 0,
+              ascensionLevel: gameState.island.ascensionLevel ?? 0,
+            })}
+            requirement={level}
           />
         )}
 
@@ -264,23 +464,22 @@ export const SeedRequirements: React.FC<Props> = ({
         )}
 
         {/* Harvests display */}
-        {!!requirements.harvests && (
+        {!!harvests && (
           <RequirementLabel
             type="harvests"
-            minHarvest={requirements.harvests.minHarvest}
-            maxHarvest={requirements.harvests.maxHarvest}
+            minHarvest={harvests.minHarvest}
+            maxHarvest={harvests.maxHarvest}
           />
         )}
 
         {/* Coin requirement */}
-        {requirements.coins !== undefined &&
-          (requirements.coins > 0 || requirements.showCoinsIfFree) && (
-            <RequirementLabel
-              type="coins"
-              balance={gameState.coins}
-              requirement={requirements.coins}
-            />
-          )}
+        {coins !== undefined && (coins > 0 || showCoinsIfFree) && (
+          <RequirementLabel
+            type="coins"
+            balance={gameState.coins}
+            requirement={coins}
+          />
+        )}
 
         {label}
       </div>
@@ -292,13 +491,28 @@ export const SeedRequirements: React.FC<Props> = ({
       <div className="flex flex-col h-full px-1 py-0">
         {getStock()}
         {details.from && (
-          <Label
-            icon={SUNNYSIDE.icons.stopwatch}
-            type="warning"
-            className="my-1 mx-auto whitespace-nowrap"
-          >
-            {formatDateRange(details.from, details.to as Date)}
-          </Label>
+          <div className="flex flex-col items-center gap-1 my-1">
+            <Label
+              icon={SUNNYSIDE.icons.stopwatch}
+              type="vibrant"
+              className="mx-auto whitespace-nowrap"
+            >
+              {formatDateRange(details.from, details.to as Date)}
+            </Label>
+            {details.to &&
+              details.to.getTime() > now &&
+              details.from.getTime() <= now && (
+                <Label
+                  icon={SUNNYSIDE.icons.stopwatch}
+                  type="transparent"
+                  className="mx-auto whitespace-nowrap"
+                >
+                  {`${secondsToString((details.to.getTime() - now) / 1000, {
+                    length: "short",
+                  })} ${t("time.left")}`}
+                </Label>
+              )}
+          </div>
         )}
         {getItemDetail()}
         {limit && (
@@ -307,6 +521,15 @@ export const SeedRequirements: React.FC<Props> = ({
           )} ${limit} ${t("statements.perplayer")}`}</p>
         )}
         {getRequirements()}
+        {isPowerHourActive && (
+          <div className="flex flex-col items-center mb-2">
+            <Label type="vibrant" icon={SUNNYSIDE.icons.lightning}>
+              {`Power hour - ${secondsToString(powerHourRemainingTime / 1000, {
+                length: "medium",
+              })}`}
+            </Label>
+          </div>
+        )}
       </div>
       {actionView}
     </div>

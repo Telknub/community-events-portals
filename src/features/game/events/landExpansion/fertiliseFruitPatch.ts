@@ -1,10 +1,17 @@
 import Decimal from "decimal.js-light";
 import {
   FRUIT_COMPOST,
-  FruitCompostName,
+  type FruitCompostName,
 } from "features/game/types/composters";
-import { BoostName, GameState } from "features/game/types/game";
+import type {
+  BoostName,
+  GameState,
+  PlantedFruit,
+} from "features/game/types/game";
 import { produce } from "immer";
+import { isFruitReadyToHarvest } from "./fruitPatchReadiness";
+import { SKILL_RANKS, getSkillLevel } from "features/game/types/bumpkinSkills";
+import { FRUITFUL_BLEND_YIELD } from "features/game/types/fertilisers";
 
 export enum FERTILISE_FRUIT_ERRORS {
   EMPTY_PATCH = "Fruit Patch does not exist!",
@@ -29,15 +36,32 @@ type Options = {
 
 export const getFruitfulBlendBuff = (
   state: GameState,
-): { amount: number; boostsUsed: BoostName[] } => {
-  let fruitfulBlendBuff = 0.1;
-  const boostsUsed: BoostName[] = [];
-  if (state.bumpkin?.skills["Fruitful Bounty"]) {
-    fruitfulBlendBuff *= 2;
-    boostsUsed.push("Fruitful Bounty");
+): { amount: number; boostsUsed: { name: BoostName; value: string }[] } => {
+  const base = new Decimal(FRUITFUL_BLEND_YIELD);
+  let fruitfulBlendBuff = base;
+  const boostsUsed: { name: BoostName; value: string }[] = [];
+  boostsUsed.push({
+    name: "Fruitful Blend",
+    value: `+${FRUITFUL_BLEND_YIELD}`,
+  });
+  const fruitfulBountyLevel = getSkillLevel(
+    state.bumpkin?.skills ?? {},
+    "Fruitful Bounty",
+  );
+  if (fruitfulBountyLevel) {
+    const v = SKILL_RANKS["Fruitful Bounty"].ranks[fruitfulBountyLevel - 1];
+    // The skill multiplies Fruitful Blend's base effect, so the marginal gain
+    // is (multiplier - 1) x base. Done in Decimal because the base is 0.1:
+    // a plain 0.1 * 3 yields 0.30000000000000004.
+    const added = base.mul(v - 1);
+    fruitfulBlendBuff = base.mul(v);
+    boostsUsed.push({
+      name: "Fruitful Bounty",
+      value: `+${added.toNumber()}`,
+    });
   }
 
-  return { amount: fruitfulBlendBuff, boostsUsed };
+  return { amount: fruitfulBlendBuff.toNumber(), boostsUsed };
 };
 
 export function fertiliseFruitPatch({
@@ -72,9 +96,30 @@ export function fertiliseFruitPatch({
       throw new Error(FERTILISE_FRUIT_ERRORS.NOT_ENOUGH_FERTILISER);
     }
 
-    // Apply fertiliser
+    const fruit = fruitPatch.fruit;
+    const nextFruit: PlantedFruit | undefined = fruit;
+
+    if (nextFruit) {
+      // The patch has no fertiliser yet (guarded above), so readiness uses the
+      // existing (non-Turbofruit) windows — correct, we haven't applied it yet.
+      if (
+        isFruitReadyToHarvest(
+          createdAt,
+          nextFruit,
+          stateCopy,
+          fruitPatch.fertiliser,
+        )
+      ) {
+        throw new Error(FERTILISE_FRUIT_ERRORS.READY_TO_HARVEST);
+      }
+
+      // Turbofruit Mix is a live 1.25× window from fertilisedAt (set below), so it
+      // needs no fruit mutation.
+    }
+
     fruitPatches[action.patchID] = {
       ...fruitPatch,
+      ...(nextFruit ? { fruit: nextFruit } : {}),
       fertiliser: {
         name: action.fertiliser,
         fertilisedAt: createdAt,

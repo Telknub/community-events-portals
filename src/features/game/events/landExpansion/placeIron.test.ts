@@ -1,5 +1,6 @@
 import Decimal from "decimal.js-light";
 import { INITIAL_FARM } from "features/game/lib/constants";
+import { MINE_BOOST_SPEED } from "features/game/lib/boostWindows";
 import { placeIron } from "./placeIron";
 
 describe("placeIron", () => {
@@ -92,6 +93,8 @@ describe("placeIron", () => {
         createdAt: expect.any(Number),
         stone: {
           minedAt: 0,
+          // Created ready, already on the speed-rate model (Iron Rock: 8h).
+          baseDurationMs: 8 * 60 * 60 * 1000,
         },
         x: 2,
         y: 2,
@@ -142,11 +145,60 @@ describe("placeIron", () => {
       "123": {
         createdAt: expect.any(Number),
         stone: {
-          minedAt: dateNow - 60000,
+          minedAt: dateNow,
+          // 8h raw iron recovery, less the 1 min banked before the lift.
+          baseDurationMs: 8 * 60 * 60 * 1000 - 60000,
+          // The original mine time, kept for the yield AOEs.
+          cycleStartedAt: dateNow - 180000,
         },
         x: 2,
         y: 2,
       },
     });
+  });
+
+  it("banks boosted work when a mine speed window covered the pre-lift period", () => {
+    const dateNow = Date.now();
+    const minedAt = dateNow - 180000;
+    const removedAt = dateNow - 120000; // 60s of real recovery before the lift
+    const baseDurationMs = 200000;
+    const speed = MINE_BOOST_SPEED["Ore Hourglass"]; // 2x
+
+    const state = placeIron({
+      action: {
+        coordinates: { x: 2, y: 2 },
+        id: "1",
+        name: "Iron Rock",
+        type: "iron.placed",
+      },
+      state: {
+        ...INITIAL_FARM,
+        buildings: {},
+        inventory: { "Iron Rock": new Decimal(2) },
+        collectibles: {
+          "Ore Hourglass": [
+            {
+              id: "hg",
+              coordinates: { x: 5, y: 5 },
+              createdAt: dateNow - 200000,
+              readyAt: dateNow - 200000,
+            },
+          ],
+        },
+        iron: {
+          "123": {
+            createdAt: dateNow,
+            stone: { minedAt, baseDurationMs },
+            removedAt,
+          },
+        },
+      },
+      createdAt: dateNow,
+    });
+
+    const stone = state.iron["123"].stone;
+    const banked = 60000 * speed;
+    expect(stone.minedAt).toBe(dateNow);
+    expect(stone.baseDurationMs).toBeCloseTo(baseDurationMs - banked, 5);
   });
 });

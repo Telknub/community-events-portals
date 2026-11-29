@@ -1,13 +1,18 @@
 import Decimal from "decimal.js-light";
-import { BumpkinItem } from "features/game/types/bumpkin";
+import type { BumpkinItem } from "features/game/types/bumpkin";
 import { trackFarmActivity } from "features/game/types/farmActivity";
-import { GameState, InventoryItemName } from "features/game/types/game";
-import { GARBAGE, GarbageName } from "features/game/types/garbage";
+import type { GameState, InventoryItemName } from "features/game/types/game";
+import {
+  GARBAGE,
+  type GarbageName,
+  isLegacyWeatherItemGarbage,
+} from "features/game/types/garbage";
 import { produce } from "immer";
 import { KNOWN_IDS } from "features/game/types";
 import { availableWardrobe } from "./equip";
 import { getChestItems } from "features/island/hud/components/inventory/utils/inventory";
-import { getObjectEntries } from "features/game/expansion/lib/utils";
+import { getObjectEntries } from "lib/object";
+import { hasFeatureAccess } from "lib/flags";
 
 export type SellGarbageAction = {
   type: "garbage.sold";
@@ -30,7 +35,10 @@ export const getItemCount = (item: GarbageName, state: GameState): Decimal => {
 
   // Get initial count based on item type
   const isChestItem =
-    item === "Water Well" || item === "Hen House" || item === "Tent";
+    item === "Water Well" ||
+    item === "Hen House" ||
+    item === "Tent" ||
+    isLegacyWeatherItemGarbage(item);
 
   if (!isCollectible(item)) {
     count = availableWardrobe(state)[item] ?? 0;
@@ -78,7 +86,15 @@ export function sellGarbage({ state, action }: Options) {
       throw new Error("Not for sale");
     }
 
-    if (!new Decimal(amount).isInteger()) {
+    // The Weather Shop items still protect while the Weather flag is off.
+    if (
+      isLegacyWeatherItemGarbage(item) &&
+      !hasFeatureAccess(game, "WEATHER")
+    ) {
+      throw new Error("Not for sale");
+    }
+
+    if (!new Decimal(amount).isInteger() || amount <= 0) {
       throw new Error("Invalid amount");
     }
     const isCollectibleItem = isCollectible(item);

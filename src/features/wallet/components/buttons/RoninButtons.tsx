@@ -1,19 +1,17 @@
 import React from "react";
 
 import { SUNNYSIDE } from "assets/sunnyside";
-
 import { Button } from "components/ui/Button";
-import {
-  walletConnectConnector,
-  waypointConnector,
-} from "features/wallet/WalletProvider";
+import { roninStashConnector } from "features/wallet/WalletProvider";
+import { walletConnectConnector } from "features/wallet/WalletProvider";
 import { useIsPWA } from "lib/utils/hooks/useIsPWA";
-import { Connector, CreateConnectorFn, useConnect } from "wagmi";
+import { type Connector, type CreateConnectorFn, useConnectors } from "wagmi";
 
 export const RoninButtons: React.FC<{
   onConnect: (connector: Connector | CreateConnectorFn) => void;
 }> = ({ onConnect }) => {
-  const { connectors } = useConnect();
+  const connectors = useConnectors();
+
   const isPWA = useIsPWA();
 
   const eip6963Connectors = connectors
@@ -49,20 +47,18 @@ export const RoninButtons: React.FC<{
         </div>
       </Button>
       {!isPWA && (
-        <>
-          <Button
-            className="mb-1 py-2 text-sm relative"
-            onClick={() => onConnect(waypointConnector)}
-          >
-            <div className="px-8">
-              <img
-                src={SUNNYSIDE.icons.roninIcon}
-                className="h-7 ml-2.5 mr-6 absolute left-0 top-1"
-              />
-              {"Ronin Waypoint"}
-            </div>
-          </Button>
-        </>
+        <Button
+          className="mb-1 py-2 text-sm relative"
+          onClick={() => onConnect(roninStashConnector())}
+        >
+          <div className="px-8">
+            <img
+              src={SUNNYSIDE.icons.roninIcon}
+              className="h-7 ml-2.5 mr-6 absolute left-0 top-1"
+            />
+            {"Ronin Stash"}
+          </div>
+        </Button>
       )}
     </>
   );

@@ -1,5 +1,5 @@
 import { produce } from "immer";
-import { GameState } from "../../types/game";
+import type { GameState } from "../../types/game";
 import { trackFarmActivity } from "features/game/types/farmActivity";
 
 export type RetryFishAction = {
@@ -14,7 +14,10 @@ type Options = {
 
 export const FISH_RETRY_COST = 1000;
 
-export function retryFish({ state }: Options): GameState {
+export function retryFish({
+  state,
+  createdAt = Date.now(),
+}: Options): GameState {
   return produce(state, (game) => {
     if (!game.fishing.wharf.castedAt) {
       throw new Error("Nothing has been casted");
@@ -23,8 +26,6 @@ export function retryFish({ state }: Options): GameState {
     if (game.coins < FISH_RETRY_COST) {
       throw new Error("Insufficient coins");
     }
-
-    // During testing, no extra state stored yet.
     game.coins = game.coins - FISH_RETRY_COST;
 
     game.farmActivity = trackFarmActivity("Fish Retried", game.farmActivity);

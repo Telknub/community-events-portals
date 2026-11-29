@@ -1,8 +1,10 @@
-import { Equipped } from "features/game/types/bumpkin";
-import { getKeys } from "features/game/types/craftables";
-import { Bumpkin, GameState, Wardrobe } from "features/game/types/game";
+import { refreshBeehivesOnRateChange } from "features/game/lib/updateBeehives";
+import type { Equipped } from "features/game/types/bumpkin";
+import { getKeys } from "lib/object";
+import type { Bumpkin, GameState, Wardrobe } from "features/game/types/game";
 import { produce } from "immer";
-import { BumpkinParts } from "lib/utils/tokenUriBuilder";
+import type { BumpkinParts } from "lib/utils/tokenUriBuilder";
+import { populateSaltFarm } from "features/game/types/salt";
 
 export type EquipBumpkinAction = {
   type: "bumpkin.equipped";
@@ -20,7 +22,7 @@ export function equip({
   action,
   createdAt = Date.now(),
 }: Options): GameState {
-  return produce(state, (game) => {
+  const gameAfter = produce(state, (game) => {
     const { bumpkin } = game;
 
     if (bumpkin === undefined) {
@@ -31,7 +33,15 @@ export function equip({
 
     bumpkin.equipped = action.equipment;
 
+    populateSaltFarm({ gameBefore: state, gameAfter: game, now: createdAt });
+
     return game;
+  });
+
+  return refreshBeehivesOnRateChange({
+    gameBefore: state,
+    gameAfter,
+    createdAt,
   });
 }
 

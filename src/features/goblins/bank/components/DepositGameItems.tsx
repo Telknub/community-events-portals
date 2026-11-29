@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useState } from "react";
 import { useSelector } from "@xstate/react";
 
-import {
+import type {
   Inventory,
   InventoryItemName,
   Wardrobe,
@@ -15,32 +15,30 @@ import { toWei } from "web3-utils";
 import chest from "assets/icons/chest.png";
 import petNFTEgg from "assets/icons/pet_nft_egg.png";
 
-import { getKeys } from "features/game/types/craftables";
+import { getKeys } from "lib/object";
 import { ITEM_DETAILS } from "features/game/types/images";
 import { Box } from "components/ui/Box";
 import { KNOWN_IDS } from "features/game/types";
 import { Button } from "components/ui/Button";
 import { Loading } from "features/auth/components";
-import { DepositArgs } from "lib/blockchain/Deposit";
+import type { DepositArgs } from "lib/blockchain/Deposit";
 import { CopyAddress } from "components/ui/CopyAddress";
 import { getItemUnit } from "features/game/lib/conversion";
-import { BumpkinItem, ITEM_IDS } from "features/game/types/bumpkin";
+import { type BumpkinItem, ITEM_IDS } from "features/game/types/bumpkin";
 import { loadWardrobe } from "lib/blockchain/BumpkinItems";
 import { getBudsBalance } from "lib/blockchain/Buds";
-import { CONFIG } from "lib/config";
 import { Label } from "components/ui/Label";
 import { SUNNYSIDE } from "assets/sunnyside";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { Modal } from "components/ui/Modal";
 import { CloseButtonPanel } from "features/game/components/CloseablePanel";
 import { getImageUrl } from "lib/utils/getImageURLS";
-import { MachineState } from "features/game/lib/gameMachine";
+import type { MachineState } from "features/game/lib/gameMachine";
 import { Context as GameContext } from "features/game/GameProvider";
 import { GameWallet } from "features/wallet/Wallet";
 import { getPetsBalance } from "lib/blockchain/Pets";
 import { getPetImage } from "features/island/pets/lib/petShared";
-
-const imageDomain = CONFIG.NETWORK === "mainnet" ? "buds" : "testnet-buds";
+import { getBudImage } from "lib/buds/types";
 
 export function transferInventoryItem(
   itemName: InventoryItemName,
@@ -134,7 +132,8 @@ const DepositOptions: React.FC<Props> = ({
     if (status !== "loading") return;
     // Load balances from the user's personal wallet
     const loadBalances = async () => {
-      if (!wallet.getAccount()) {
+      const account = wallet.getConnection();
+      if (!account) {
         setStatus("error");
         // Notify parent that we're done loading
         onLoaded && onLoaded(false);
@@ -142,21 +141,13 @@ const DepositOptions: React.FC<Props> = ({
       }
 
       try {
-        const inventoryBalanceFn = getInventoryBalances(
-          wallet.getAccount() as `0x${string}`,
-        );
+        const inventoryBalanceFn = getInventoryBalances(account);
 
-        const wearableBalanceFn = loadWardrobe(
-          wallet.getAccount() as `0x${string}`,
-        );
+        const wearableBalanceFn = loadWardrobe(account);
 
-        const budBalanceFn = getBudsBalance(
-          wallet.getAccount() as `0x${string}`,
-        );
+        const budBalanceFn = getBudsBalance(account);
 
-        const petsBalanceFn = getPetsBalance(
-          wallet.getAccount() as `0x${string}`,
-        );
+        const petsBalanceFn = getPetsBalance(account);
 
         const [inventoryBalance, wearableBalance, budBalance, petsBalance] =
           await Promise.all([
@@ -378,7 +369,7 @@ const DepositOptions: React.FC<Props> = ({
                           <Box
                             key={`bud-${budId}`}
                             onClick={() => onAddBud(budId)}
-                            image={`https://${imageDomain}.sunflower-land.com/images/${budId}.webp`}
+                            image={getBudImage(budId)}
                             iconClassName="scale-[1.8] origin-bottom absolute"
                           />
                         );
@@ -477,7 +468,7 @@ const DepositOptions: React.FC<Props> = ({
                               <Box
                                 key={`bud-${budId}`}
                                 onClick={() => onRemoveBud(budId)}
-                                image={`https://${imageDomain}.sunflower-land.com/images/${budId}.webp`}
+                                image={getBudImage(budId)}
                                 iconClassName="scale-[1.8] origin-bottom absolute"
                               />
                             );
@@ -507,7 +498,7 @@ const DepositOptions: React.FC<Props> = ({
               <a
                 target="_blank"
                 className="underline text-xxs hover:text-blue-500"
-                href={`https://docs.sunflower-land.com/getting-started/crypto-and-digital-collectibles`}
+                href={`https://docs.sunflower-land.com/web3-and-economy/wallets-and-collectibles`}
                 rel="noreferrer"
               >
                 {t("deposit.depositDidNotArrive")}
@@ -555,6 +546,7 @@ export const DepositGameItemsModal: React.FC<DepositModalProps> = ({
         onClose={handleClose}
         tabs={[
           {
+            id: "deposit",
             icon: chest,
             name: t("deposit"),
           },

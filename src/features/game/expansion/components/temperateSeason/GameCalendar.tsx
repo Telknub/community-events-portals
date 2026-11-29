@@ -1,21 +1,19 @@
 /* eslint-disable @typescript-eslint/no-non-null-assertion */
 import React, { useContext, useState } from "react";
 import { Context } from "../../../GameProvider";
-import { MachineState } from "../../../lib/gameMachine";
+import type { MachineState } from "../../../lib/gameMachine";
 import { useSelector } from "@xstate/react";
 import calendarIcon from "assets/icons/calendar.webp";
 import { PIXEL_SCALE } from "../../../lib/constants";
 import { Modal } from "components/ui/Modal";
 import { Panel } from "components/ui/Panel";
-import { capitalize } from "lib/utils/capitalize";
 import useUiRefresher from "lib/utils/hooks/useUiRefresher";
 import { SUNNYSIDE } from "assets/sunnyside";
-import { useTranslation } from "react-i18next";
 import {
-  CalendarEventName,
+  type CalendarEventName,
   SEASON_DETAILS,
 } from "features/game/types/calendar";
-import { GameState, TemperateSeasonName } from "features/game/types/game";
+import type { GameState, TemperateSeasonName } from "features/game/types/game";
 import { DateCard } from "./DateCard";
 import { ModalOverlay } from "components/ui/ModalOverlay";
 import { SeasonDayDetails } from "./SeasonDayDetails";
@@ -26,6 +24,12 @@ import {
 import { SeasonsIntroduction } from "./SeasonsIntroduction";
 import { RoundButton } from "components/ui/RoundButton";
 import { isMobile } from "mobile-device-detect";
+import { useAppTranslation } from "lib/i18n/useAppTranslations";
+import { hasFeatureAccess } from "lib/flags";
+import { useNow } from "lib/utils/hooks/useNow";
+import { PRE_ACTION_TICK_MS } from "features/game/lib/timerDisplay";
+import { getActiveWeather } from "features/game/types/weather";
+import { WeatherForecast, WEATHER_EVENT_ICONS } from "./WeatherForecast";
 
 export type LocalCalendarDetails = {
   dateNumber: number;
@@ -43,6 +47,11 @@ const _season = (state: MachineState) => {
 const _calendar = (state: MachineState) => {
   return state.context.state.calendar;
 };
+
+const _weatherOn = (state: MachineState) =>
+  hasFeatureAccess(state.context.state, "WEATHER");
+
+const _weather = (state: MachineState) => state.context.state.weather;
 
 const isPastDay = (date: Date, today: Date) => {
   return (
@@ -119,10 +128,13 @@ const ONE_MINUTE = 1000 * 60; // 1 minute
 interface GameCalendarButtonProps {
   onClick: () => void;
   showTutorial: boolean;
+  /** The running weather event's icon, shown on the button's corner. */
+  badge?: string;
 }
 const GameCalendarButton: React.FC<GameCalendarButtonProps> = ({
   onClick,
   showTutorial,
+  badge,
 }) => (
   <div
     className="absolute"
@@ -147,6 +159,18 @@ const GameCalendarButton: React.FC<GameCalendarButtonProps> = ({
           top: `${PIXEL_SCALE * (isMobile ? 2 : 3)}px`,
         }}
       />
+      {badge && (
+        <img
+          src={badge}
+          className="absolute object-contain group-active:translate-y-[2px]"
+          style={{
+            width: `${PIXEL_SCALE * (isMobile ? 7 : 8)}px`,
+            height: `${PIXEL_SCALE * (isMobile ? 7 : 8)}px`,
+            right: `${PIXEL_SCALE * -2}px`,
+            top: `${PIXEL_SCALE * -2}px`,
+          }}
+        />
+      )}
       {showTutorial && (
         <img
           className="absolute cursor-pointer group-hover:img-highlight z-30 animate-pulsate"
@@ -168,13 +192,23 @@ export const GameCalendar: React.FC = () => {
 
   const season = useSelector(gameService, _season);
   const calendar = useSelector(gameService, _calendar);
+  const weatherOn = useSelector(gameService, _weatherOn);
+  const weather = useSelector(gameService, _weather);
+  const weatherNow = useNow({
+    live: weatherOn,
+    intervalMs: PRE_ACTION_TICK_MS,
+  });
+  const activeWeather = weatherOn
+    ? getActiveWeather({ weather, now: weatherNow })
+    : undefined;
+  const badge = activeWeather && WEATHER_EVENT_ICONS[activeWeather.name];
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState<LocalCalendarDetails>();
   const [hasReadTutorial, setHasReadTutorial] = useState(
     getHasReadTemperateSeasonTutorial(),
   );
 
-  const { t } = useTranslation();
+  const { t } = useAppTranslation();
   useUiRefresher({ delay: ONE_MINUTE });
 
   const now = new Date();
@@ -216,6 +250,22 @@ export const GameCalendar: React.FC = () => {
         <GameCalendarButton
           onClick={() => setIsCalendarOpen(!isCalendarOpen)}
           showTutorial={true}
+          badge={badge}
+        />
+      </>
+    );
+  }
+
+  if (weatherOn) {
+    return (
+      <>
+        <Modal show={isCalendarOpen} onHide={() => setIsCalendarOpen(false)}>
+          <WeatherForecast now={weatherNow} />
+        </Modal>
+        <GameCalendarButton
+          onClick={() => setIsCalendarOpen(!isCalendarOpen)}
+          showTutorial={false}
+          badge={badge}
         />
       </>
     );
@@ -242,7 +292,7 @@ export const GameCalendar: React.FC = () => {
               </div>
               <div className="flex items-center space-x-1">
                 <span className="text-xs sm:text-sm">
-                  {capitalize(season.season)}
+                  {t(`season.${season.season}`)}
                 </span>
                 <img src={seasonDetails.icon} className="w-5 sm:w-6" />
               </div>
@@ -262,15 +312,17 @@ export const GameCalendar: React.FC = () => {
           </div>
           {/* Make me a grid of 7 days */}
           <div className="grid grid-cols-7 gap-2 mb-2">
-            {[
-              "days.mon",
-              "days.tue",
-              "days.wed",
-              "days.thu",
-              "days.fri",
-              "days.sat",
-              "days.sun",
-            ].map((day) => (
+            {(
+              [
+                "days.mon",
+                "days.tue",
+                "days.wed",
+                "days.thu",
+                "days.fri",
+                "days.sat",
+                "days.sun",
+              ] as const
+            ).map((day) => (
               <div key={day} className="flex flex-col ml-1 text-xs sm:text-sm">
                 {t(day)}
               </div>

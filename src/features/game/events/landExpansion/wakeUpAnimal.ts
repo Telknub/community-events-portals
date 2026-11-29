@@ -1,11 +1,14 @@
+import { assertBuildingNotDisabled } from "features/game/lib/weatherTornado";
 import { produce } from "immer";
-import { ANIMALS, AnimalType } from "features/game/types/animals";
-import { Animal, GameState } from "features/game/types/game";
+import { ANIMALS, type AnimalType } from "features/game/types/animals";
+import type { Animal, GameState } from "features/game/types/game";
 import {
-  getAnimalLevel,
+  getAnimalReadyAt,
+  getNextClaimLevel,
   makeAnimalBuildingKey,
+  wakeAnimalAt,
 } from "features/game/lib/animals";
-import { DollName } from "features/game/lib/crafting";
+import type { DollName } from "features/game/lib/crafting";
 import { getCountAndType } from "features/island/hud/components/inventory/utils/inventory";
 import Decimal from "decimal.js-light";
 
@@ -16,7 +19,8 @@ const DEFAULT_TOY: DollName = "Gilded Doll";
  * Returns the toy that an animal will wake up and play with
  */
 export function getAnimalToy({ animal }: { animal: Animal }): DollName {
-  const level = getAnimalLevel(animal.experience, animal.type);
+  // A banked animal is woken at the level its next claim pays.
+  const level = getNextClaimLevel(animal);
 
   // Every 5 levels, require a gilded doll
   if (level % 5 === 0 && level > 0) {
@@ -69,6 +73,12 @@ export function wakeAnimal({
 }: Options): GameState {
   return produce(state, (copy) => {
     const { buildingRequired } = ANIMALS[action.animal];
+    assertBuildingNotDisabled({
+      game: copy,
+      name: buildingRequired,
+      now: createdAt,
+    });
+
     const buildingKey = makeAnimalBuildingKey(buildingRequired);
     const animal = copy[buildingKey].animals[action.id];
 
@@ -78,11 +88,11 @@ export function wakeAnimal({
       );
     }
 
-    if (createdAt > animal.awakeAt) {
+    if (createdAt > getAnimalReadyAt(animal, copy)) {
       throw new Error("Animal not asleep");
     }
 
-    const level = getAnimalLevel(animal.experience, animal.type);
+    const level = getNextClaimLevel(animal);
 
     if (level >= 15) {
       throw new Error("Animal is too old to wake up");
@@ -98,7 +108,7 @@ export function wakeAnimal({
 
     copy.inventory[toy] = (copy.inventory[toy] ?? new Decimal(0)).minus(1);
 
-    animal.awakeAt = createdAt;
+    wakeAnimalAt(animal, copy, createdAt);
 
     return copy;
   });

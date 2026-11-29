@@ -1,9 +1,9 @@
 import Decimal from "decimal.js-light";
 import { INITIAL_FARM } from "features/game/lib/constants";
-import { CookableName } from "features/game/types/consumables";
+import type { CookableName } from "features/game/types/consumables";
 import { feedPet, getPetFoodRequests } from "./feedPet";
-import { getPetLevel, Pet } from "features/game/types/pets";
-import { GameState } from "features/game/types/game";
+import { getPetLevel, type Pet } from "features/game/types/pets";
+import type { GameState } from "features/game/types/game";
 import { CHAPTERS } from "features/game/types/chapters";
 
 describe("feedPet", () => {
@@ -751,6 +751,7 @@ describe("feedPet", () => {
 
     expect(BarkleyData?.energy).toEqual(105);
     expect(BarkleyData?.experience).toEqual(1600);
+    expect(state.boostsUsedAt ?? {}).toEqual({});
   });
 
   it("feeds pet with Hound Shrine boost", () => {
@@ -798,6 +799,7 @@ describe("feedPet", () => {
 
     expect(BarkleyData?.energy).toEqual(105);
     expect(BarkleyData?.experience).toEqual(1700);
+    expect(state.boostsUsedAt?.["Hound Shrine"]).toEqual(now);
   });
 
   it("feeds pet with Pet Bowls boost", () => {
@@ -852,6 +854,7 @@ describe("feedPet", () => {
 
     expect(BarkleyData?.energy).toEqual(105);
     expect(BarkleyData?.experience).toEqual(1610);
+    expect(state.boostsUsedAt?.["Pet Bowls"]).toEqual(now);
   });
 
   it("gives experience boost for level 27", () => {
@@ -1056,6 +1059,271 @@ describe("feedPet", () => {
     const BarkleyData = state.pets?.common?.Barkley;
 
     expect(BarkleyData?.energy).toEqual(105);
+    expect(state.boostsUsedAt?.["VIP Access"]).toEqual(now);
+  });
+
+  it("gives +5 energy boost for Walrus Onesie", () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date("2025-10-16T00:00:00.000Z"));
+    const now = Date.now();
+
+    const state = feedPet({
+      state: {
+        ...INITIAL_FARM,
+        bumpkin: {
+          ...INITIAL_FARM.bumpkin,
+          equipped: {
+            ...INITIAL_FARM.bumpkin.equipped,
+            onesie: "Walrus Onesie",
+          },
+        },
+        pets: {
+          common: {
+            Barkley: {
+              name: "Barkley",
+              requests: {
+                fedAt: now,
+                food: ["Pumpkin Soup", "Bumpkin Salad", "Antipasto"],
+                foodFed: [],
+              },
+              energy: 0,
+              experience: 0,
+              pettedAt: now,
+            },
+          },
+        },
+        collectibles: {
+          Barkley: [
+            {
+              createdAt: now,
+              id: "1",
+              readyAt: now,
+              coordinates: { x: 1, y: 1 },
+            },
+          ],
+        },
+        inventory: {
+          "Bumpkin Salad": new Decimal(10),
+        },
+      },
+      action: {
+        type: "pet.fed",
+        petId: "Barkley",
+        food: "Bumpkin Salad",
+      },
+      createdAt: now,
+    });
+    const BarkleyData = state.pets?.common?.Barkley;
+
+    expect(BarkleyData?.energy).toEqual(105);
+    expect(state.boostsUsedAt?.["Walrus Onesie"]).toEqual(now);
+  });
+
+  it("feeds pets for free with Paw Aura", () => {
+    const state = feedPet({
+      state: {
+        ...INITIAL_FARM,
+        bumpkin: {
+          ...INITIAL_FARM.bumpkin,
+          equipped: {
+            ...INITIAL_FARM.bumpkin.equipped,
+            aura: "Paw Aura",
+          },
+        },
+        pets: {
+          common: {
+            Barkley: {
+              name: "Barkley",
+              requests: {
+                food: ["Bumpkin Salad"],
+                foodFed: [],
+                fedAt: now,
+              },
+              energy: 0,
+              experience: 0,
+              pettedAt: now,
+            },
+          },
+        },
+        collectibles: {
+          Barkley: [
+            {
+              createdAt: now,
+              id: "1",
+              readyAt: now,
+              coordinates: { x: 1, y: 1 },
+            },
+          ],
+        },
+        inventory: {
+          "Bumpkin Salad": new Decimal(0),
+        },
+      },
+      action: {
+        type: "pet.fed",
+        petId: "Barkley",
+        food: "Bumpkin Salad",
+      },
+      createdAt: now,
+    });
+
+    expect(state.inventory["Bumpkin Salad"]).toEqual(new Decimal(0));
+    expect(state.boostsUsedAt?.["Paw Aura"]).toEqual(now);
+  });
+
+  it("adds Beast Shoes XP to medium food requests", () => {
+    const state = feedPet({
+      state: {
+        ...INITIAL_FARM,
+        bumpkin: {
+          ...INITIAL_FARM.bumpkin,
+          equipped: {
+            ...INITIAL_FARM.bumpkin.equipped,
+            shoes: "Beast Shoes",
+          },
+        },
+        pets: {
+          common: {
+            Barkley: {
+              name: "Barkley",
+              requests: {
+                food: ["Bumpkin Salad"],
+                foodFed: [],
+                fedAt: now,
+              },
+              energy: 0,
+              experience: 0,
+              pettedAt: now,
+            },
+          },
+        },
+        collectibles: {
+          Barkley: [
+            {
+              createdAt: now,
+              id: "1",
+              readyAt: now,
+              coordinates: { x: 1, y: 1 },
+            },
+          ],
+        },
+        inventory: {
+          "Bumpkin Salad": new Decimal(1),
+        },
+      },
+      action: {
+        type: "pet.fed",
+        petId: "Barkley",
+        food: "Bumpkin Salad",
+      },
+      createdAt: now,
+    });
+
+    expect(state.pets?.common?.Barkley?.experience).toEqual(200);
+    expect(state.boostsUsedAt?.["Beast Shoes"]).toEqual(now);
+  });
+
+  it("does not record Beast Shoes for easy food requests", () => {
+    const state = feedPet({
+      state: {
+        ...INITIAL_FARM,
+        bumpkin: {
+          ...INITIAL_FARM.bumpkin,
+          equipped: {
+            ...INITIAL_FARM.bumpkin.equipped,
+            shoes: "Beast Shoes",
+          },
+        },
+        pets: {
+          common: {
+            Barkley: {
+              name: "Barkley",
+              requests: {
+                food: ["Pumpkin Soup"],
+                foodFed: [],
+                fedAt: now,
+              },
+              energy: 0,
+              experience: 0,
+              pettedAt: now,
+            },
+          },
+        },
+        collectibles: {
+          Barkley: [
+            {
+              createdAt: now,
+              id: "1",
+              readyAt: now,
+              coordinates: { x: 1, y: 1 },
+            },
+          ],
+        },
+        inventory: {
+          "Pumpkin Soup": new Decimal(1),
+        },
+      },
+      action: {
+        type: "pet.fed",
+        petId: "Barkley",
+        food: "Pumpkin Soup",
+      },
+      createdAt: now,
+    });
+
+    expect(state.boostsUsedAt?.["Beast Shoes"]).toBeUndefined();
+  });
+
+  it("adds Beast Shoes XP to hard food requests", () => {
+    const state = feedPet({
+      state: {
+        ...INITIAL_FARM,
+        bumpkin: {
+          ...INITIAL_FARM.bumpkin,
+          equipped: {
+            ...INITIAL_FARM.bumpkin.equipped,
+            shoes: "Beast Shoes",
+          },
+        },
+        pets: {
+          common: {
+            Barkley: {
+              name: "Barkley",
+              requests: {
+                food: ["Antipasto"],
+                foodFed: [],
+                fedAt: now,
+              },
+              energy: 0,
+              experience: 5500,
+              pettedAt: now,
+            },
+          },
+        },
+        collectibles: {
+          Barkley: [
+            {
+              createdAt: now,
+              id: "1",
+              readyAt: now,
+              coordinates: { x: 1, y: 1 },
+            },
+          ],
+        },
+        inventory: {
+          Antipasto: new Decimal(1),
+        },
+      },
+      action: {
+        type: "pet.fed",
+        petId: "Barkley",
+        food: "Antipasto",
+      },
+      createdAt: now,
+    });
+
+    expect(state.pets?.common?.Barkley?.experience).toEqual(6050);
+    expect(state.boostsUsedAt?.["Beast Shoes"]).toEqual(now);
   });
 
   describe("getPetFoodRequests", () => {

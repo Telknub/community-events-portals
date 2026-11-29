@@ -5,9 +5,12 @@ import { CloseButtonPanel } from "features/game/components/CloseablePanel";
 import { Panel } from "components/ui/Panel";
 import i18n from "lib/i18n";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
-import { LanguageCode, languageDetails } from "lib/i18n/dictionaries/language";
+import {
+  type LanguageCode,
+  LANGUAGE_DETAILS,
+} from "lib/i18n/dictionaries/language";
 import { ConfirmationModal } from "components/ui/ConfirmationModal";
-import { getKeys } from "features/game/types/decorations";
+import { getKeys } from "lib/object";
 
 export const LanguageSwitcher: React.FC = () => {
   const { t } = useAppTranslation();
@@ -31,6 +34,9 @@ export const LanguageSwitcher: React.FC = () => {
     switch (languageCode) {
       case "ru":
         return `font-${languageCode}${formatedFontType}`;
+      case "vi":
+        // The Latin pixel fonts lack most Vietnamese letters
+        return "font-vi";
       default:
         return "";
     }
@@ -38,17 +44,18 @@ export const LanguageSwitcher: React.FC = () => {
 
   const getFontSizeClass = (languageCode: LanguageCode): string => {
     switch (languageCode) {
-      case "ko":
       case "zh-CN":
         return "!text-[20px]";
       case "ru":
         return fontType === "Bold" ? "!text-[26px]" : "";
+      case "vi":
+        return "!text-[26px]";
       default:
         return "";
     }
   };
 
-  const languageArray = getKeys(languageDetails);
+  const languageArray = getKeys(LANGUAGE_DETAILS);
   return (
     <>
       <div className="p-1 space-y-2 max-h-[400px] overflow-y-auto scrollable">
@@ -62,18 +69,20 @@ export const LanguageSwitcher: React.FC = () => {
               }}
               disabled={language === languageCode}
             >
-              {languageDetails[languageCode].languageImage.map((img, index) => (
-                <img
-                  key={index}
-                  style={{ display: "inline-block", marginRight: "5px" }}
-                  src={img}
-                  alt={languageDetails[languageCode].imageAlt[index]}
-                />
-              ))}
+              {LANGUAGE_DETAILS[languageCode].languageImage.map(
+                (img, index) => (
+                  <img
+                    key={index}
+                    style={{ display: "inline-block", marginRight: "5px" }}
+                    src={img}
+                    alt={LANGUAGE_DETAILS[languageCode].imageAlt[index]}
+                  />
+                ),
+              )}
               <span
                 className={`${getFontNameClass(languageCode)} ${getFontSizeClass(languageCode)}`}
               >
-                {languageDetails[languageCode].languageName}
+                {LANGUAGE_DETAILS[languageCode].languageName}
               </span>
             </Button>
           ))}

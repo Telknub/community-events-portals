@@ -6,6 +6,8 @@ export type MinigameName =
   | "maze-run"
   | "board-game"
   | "chicken-rescue"
+  | "chicken-rescue-v2"
+  | "nightshade-arcade"
   | "festival-of-colors"
   | "crops-and-chickens"
   | "farmer-football"
@@ -15,7 +17,12 @@ export type MinigameName =
   | "easter-eggstravaganza"
   | "mine-whack"
   | "festival-of-colors-2025"
+  | "holiday-puzzle-2025"
+  | "april-fools"
   | "memory"
+  | "chaacs-temple"
+  | "colors-2026"
+  | "halloween-2026-game-2"
   | "holiday-puzzle-2026"
   | "christmas";
 
@@ -27,6 +34,7 @@ export const SUPPORTED_MINIGAMES: MinigameName[] = [
   "maze-run",
   "board-game",
   "chicken-rescue",
+  "chicken-rescue-v2",
   "festival-of-colors",
   "crops-and-chickens",
   "farmer-football",
@@ -36,7 +44,13 @@ export const SUPPORTED_MINIGAMES: MinigameName[] = [
   "easter-eggstravaganza",
   "mine-whack",
   "festival-of-colors-2025",
-  "holiday-puzzle-2026",
+  "holiday-puzzle-2025",
+  "nightshade-arcade",
+  "april-fools",
   "memory",
+  "chaacs-temple",
+  "colors-2026",
+  "halloween-2026-game-2",
+  "holiday-puzzle-2026",
   "christmas",
 ];

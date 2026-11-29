@@ -7,7 +7,7 @@ import { Loading } from "features/auth/components";
 import { Context } from "features/game/GameProvider";
 import {
   getChampionsLeaderboard,
-  KingdomLeaderboard,
+  type KingdomLeaderboard,
 } from "features/game/expansion/components/leaderboard/actions/leaderboard";
 import {
   FACTION_PRIZES,
@@ -17,7 +17,7 @@ import {
   getWeekNumber,
   FACTION_BONUS_WEEKS,
 } from "features/game/lib/factions";
-import { getKeys } from "features/game/types/decorations";
+import { getKeys } from "lib/object";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 
 import gift from "assets/icons/gift.png";
@@ -26,7 +26,7 @@ import coins from "assets/icons/coins.webp";
 import sfl from "assets/icons/flower_token.webp";
 
 import { CloseButtonPanel } from "features/game/components/CloseablePanel";
-import {
+import type {
   FactionName,
   FactionPrize,
   InventoryItemName,
@@ -42,7 +42,7 @@ interface Props {
 }
 
 export const Champions: React.FC<Props> = ({ onClose }) => {
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState<"leaderboard" | "prizes">("leaderboard");
 
   const { t } = useAppTranslation();
 
@@ -53,17 +53,19 @@ export const Champions: React.FC<Props> = ({ onClose }) => {
         {
           name: t("leaderboard.champions"),
           icon: trophy,
+          id: "leaderboard",
         },
         {
           name: t("leaderboard.prizes"),
           icon: gift,
+          id: "prizes",
         },
       ]}
       currentTab={tab}
       setCurrentTab={setTab}
     >
-      {tab === 0 && <ChampionsLeaderboard onClose={onClose} />}
-      {tab === 1 && (
+      {tab === "leaderboard" && <ChampionsLeaderboard />}
+      {tab === "prizes" && (
         <div
           className="p-1 overflow-y-scroll scrollable pr-1"
           style={{ maxHeight: "350px" }}
@@ -75,7 +77,7 @@ export const Champions: React.FC<Props> = ({ onClose }) => {
   );
 };
 
-export const ChampionsLeaderboard: React.FC<Props> = ({ onClose }) => {
+export const ChampionsLeaderboard: React.FC = () => {
   const { gameService } = useContext(Context);
   const [gameState] = useActor(gameService);
 
@@ -97,6 +99,7 @@ export const ChampionsLeaderboard: React.FC<Props> = ({ onClose }) => {
     };
 
     load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (isLoading || !leaderboard) {
@@ -229,7 +232,7 @@ export const ChampionsPrizes: React.FC = () => {
 
     let isSameAsPrevious = false;
     if (previous) {
-      const { from, to, ...old } = previous;
+      const { from: _, to: __, ...old } = previous;
       isSameAsPrevious = JSON.stringify(prize) === JSON.stringify(old);
     }
 

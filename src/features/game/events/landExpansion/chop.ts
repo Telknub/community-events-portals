@@ -7,20 +7,29 @@ import { TREE_RECOVERY_TIME } from "features/game/lib/constants";
 import { FACTION_ITEMS } from "features/game/lib/factions";
 import { getBudYieldBoosts } from "features/game/lib/getBudYieldBoosts";
 import { isWearableActive } from "features/game/lib/wearables";
+import {
+  computeReadyAt,
+  getTreeBoostWindows,
+} from "features/game/lib/boostWindows";
 import { KNOWN_IDS } from "features/game/types";
+import { SKILL_RANKS, getSkillLevel } from "features/game/types/bumpkinSkills";
 import { trackFarmActivity } from "features/game/types/farmActivity";
 
-import {
+import type {
   BoostName,
   CriticalHitName,
   GameState,
   Inventory,
   InventoryItemName,
+  Reward,
+  Skills,
   Tree,
 } from "features/game/types/game";
 import { updateBoostUsed } from "features/game/types/updateBoostUsed";
 import { produce } from "immer";
 import { prngChance } from "lib/prng";
+import type { TreeName } from "features/game/types/resources";
+import { mfTrack } from "lib/moonforgeAnalytics";
 
 export enum CHOP_ERRORS {
   MISSING_AXE = "No axe",
@@ -29,12 +38,16 @@ export enum CHOP_ERRORS {
   STILL_GROWING = "Tree is still growing",
 }
 
-type GetChoppedAtArgs = {
-  game: GameState;
-  createdAt: number;
+export type PrngArgs = {
   farmId: number;
   itemId: number;
   counter: number;
+};
+
+type GetChoppedAtArgs = {
+  game: GameState;
+  createdAt: number;
+  prngArgs?: PrngArgs;
 };
 
 export type LandExpansionChopAction = {
@@ -50,28 +63,61 @@ type Options = {
   createdAt?: number;
 };
 
-export function canChop(tree: Tree, now: number = Date.now()) {
-  return now - tree.wood.choppedAt > TREE_RECOVERY_TIME * 1000;
+export function canChop(tree: Tree, game: GameState, now: number = Date.now()) {
+  return now > getTreeReadyAt(tree, game);
 }
+
+/**
+ * Whether the Native +1 wood bonus fires on each of a new player's first basic
+ * tree chops, indexed by the lifetime "Basic Tree Chopped" counter (0-based,
+ * the same counter the PRNG uses, so FE and BE agree). The first three chops
+ * give exactly the 3 wood the first expansion costs; the next five give
+ * 1,1,1,2,2 so the following expansion is always affordable and the player
+ * sees the bonus before the real 20% roll takes over from chop nine.
+ */
+export const TUTORIAL_WOOD_NATIVE_BONUS: readonly boolean[] = [
+  false,
+  false,
+  false,
+  false,
+  false,
+  false,
+  true,
+  true,
+];
 
 /**
  * Sets the drop amount for the current chop event on the tree
  */
 export function getWoodDropAmount({
-  criticalDropGenerator = () => false,
   game,
-  id,
+  farmId,
+  itemId,
+  counter,
+  tree,
+  now,
 }: {
   game: GameState;
-  id: string;
-  criticalDropGenerator?: (name: CriticalHitName) => boolean;
-}): { amount: Decimal; boostsUsed: BoostName[] } {
+  farmId: number;
+  itemId: number;
+  counter: number;
+  tree: Tree | undefined;
+  now: number;
+}): { amount: Decimal; boostsUsed: { name: BoostName; value: string }[] } {
   const { bumpkin, inventory } = game;
-  const multiplier = game.trees[id]?.multiplier ?? 1;
-  const tree = game.trees[id];
 
+  const multiplier = tree?.multiplier ?? 1;
   let amount = new Decimal(1);
-  const boostsUsed: BoostName[] = [];
+  const boostsUsed: { name: BoostName; value: string }[] = [];
+
+  const getPrngChance = (chance: number, criticalHitName: CriticalHitName) =>
+    prngChance({
+      farmId,
+      itemId,
+      counter,
+      chance,
+      criticalHitName,
+    });
 
   const hasWoodyTheBeaver = isCollectibleBuilt({
     name: "Woody the Beaver",
@@ -91,45 +137,61 @@ export function getWoodDropAmount({
 
   if (hasBeaverReady) {
     amount = amount.mul(1.2);
-    if (hasForemanBeaver) boostsUsed.push("Foreman Beaver");
-    else if (hasApprenticeBeaver) boostsUsed.push("Apprentice Beaver");
-    else if (hasWoodyTheBeaver) boostsUsed.push("Woody the Beaver");
+    if (hasForemanBeaver)
+      boostsUsed.push({ name: "Foreman Beaver", value: "x1.2" });
+    else if (hasApprenticeBeaver)
+      boostsUsed.push({ name: "Apprentice Beaver", value: "x1.2" });
+    else if (hasWoodyTheBeaver)
+      boostsUsed.push({ name: "Woody the Beaver", value: "x1.2" });
   }
 
   if (inventory["Discord Mod"]) {
     amount = amount.mul(1.35);
-    boostsUsed.push("Discord Mod");
+    boostsUsed.push({ name: "Discord Mod", value: "x1.35" });
   }
 
   if (inventory.Lumberjack) {
     amount = amount.mul(1.1);
-    boostsUsed.push("Lumberjack");
+    boostsUsed.push({ name: "Lumberjack", value: "x1.1" });
   }
 
-  if (bumpkin.skills["Tough Tree"] && criticalDropGenerator("Tough Tree")) {
+  const toughTreeLevel = getSkillLevel(bumpkin.skills, "Tough Tree");
+  if (
+    toughTreeLevel &&
+    getPrngChance(
+      SKILL_RANKS["Tough Tree"].ranks[toughTreeLevel - 1],
+      "Tough Tree",
+    )
+  ) {
     amount = amount.mul(3);
-    boostsUsed.push("Tough Tree");
+    boostsUsed.push({ name: "Tough Tree", value: "x3" });
   }
 
-  if (bumpkin.skills["Lumberjack's Extra"]) {
-    amount = amount.add(0.1);
-    boostsUsed.push("Lumberjack's Extra");
+  const lumberjacksExtraLevel = getSkillLevel(
+    bumpkin.skills,
+    "Lumberjack's Extra",
+  );
+  if (lumberjacksExtraLevel) {
+    const v =
+      SKILL_RANKS["Lumberjack's Extra"].ranks[lumberjacksExtraLevel - 1];
+    amount = amount.add(v);
+    boostsUsed.push({ name: "Lumberjack's Extra", value: `+${v}` });
   }
 
   if (isCollectibleBuilt({ name: "Wood Nymph Wendy", game })) {
     amount = amount.add(0.2);
-    boostsUsed.push("Wood Nymph Wendy");
+    boostsUsed.push({ name: "Wood Nymph Wendy", value: "+0.2" });
   }
 
   //If Tiki Totem: bonus 0.1
   if (isCollectibleBuilt({ name: "Tiki Totem", game })) {
     amount = amount.add(0.1);
-    boostsUsed.push("Tiki Totem");
+    boostsUsed.push({ name: "Tiki Totem", value: "+0.1" });
   }
 
   if (isCollectibleBuilt({ name: "Squirrel", game })) {
     amount = amount.add(0.1);
-    boostsUsed.push("Squirrel");
+    boostsUsed.push({ name: "Squirrel", value: "+0.1" });
   }
 
   // Apply the faction shield boost if in the right faction
@@ -142,69 +204,79 @@ export function getWoodDropAmount({
     })
   ) {
     amount = amount.add(0.25);
-    boostsUsed.push(FACTION_ITEMS[factionName].secondaryTool);
+    boostsUsed.push({
+      name: FACTION_ITEMS[factionName].secondaryTool,
+      value: "+0.25",
+    });
   }
 
-  // Native 1 in 5 chance of getting 1 extra wood
-  if (criticalDropGenerator("Native")) {
+  // Native 1 in 5 chance of getting 1 extra wood. A new player's first basic
+  // tree chops are scripted instead (see TUTORIAL_WOOD_NATIVE_BONUS).
+  const treeName: TreeName = tree?.name ?? "Tree";
+  const scriptedNative =
+    treeName === "Tree" ? TUTORIAL_WOOD_NATIVE_BONUS[counter] : undefined;
+  if (scriptedNative ?? getPrngChance(20, "Native")) {
     amount = amount.add(1);
+    boostsUsed.push({ name: "Native", value: "+1" });
   }
 
-  if (isTemporaryCollectibleActive({ name: "Legendary Shrine", game })) {
+  if (isTemporaryCollectibleActive({ name: "Legendary Shrine", game, now })) {
     amount = amount.add(1);
-    boostsUsed.push("Legendary Shrine");
+    boostsUsed.push({ name: "Legendary Shrine", value: "+1" });
   }
 
   const { yieldBoost, budUsed } = getBudYieldBoosts(game.buds ?? {}, "Wood");
   amount = amount.add(yieldBoost);
-  if (budUsed) boostsUsed.push(budUsed);
+  if (budUsed)
+    boostsUsed.push({ name: budUsed, value: `+${yieldBoost.toString()}` });
 
   amount = amount.mul(multiplier);
 
-  if (tree.tier === 2) {
+  if (tree?.tier === 2) {
     amount = amount.add(0.5);
+    boostsUsed.push({ name: "Tier 2 Bonus", value: "+0.5" });
   }
 
-  if (tree.tier === 3) {
+  if (tree?.tier === 3) {
     amount = amount.add(2.5);
+    boostsUsed.push({ name: "Tier 3 Bonus", value: "+2.5" });
   }
 
   return { amount: amount.toDecimalPlaces(4), boostsUsed };
 }
 
 /**
- * Set a chopped in the past to make it replenish faster
+ * Single source of truth for tree recovery boosts. Returns boosted recovery time and boosts used.
+ * Used by both getChoppedAt (game) and UI. When prngArgs is omitted, PRNG-dependent branches (e.g. Tree Turnaround instant) are skipped.
  */
-export function getChoppedAt({
+export function getTreeRecoveryTimeForDisplay({
   game,
-  createdAt,
-  farmId,
-  itemId,
-  counter,
-}: GetChoppedAtArgs): {
-  time: number;
-  boostsUsed: BoostName[];
+  prngArgs,
+}: {
+  game: GameState;
+  prngArgs?: PrngArgs;
+}): {
+  baseTimeMs: number;
+  recoveryTimeMs: number;
+  boostsUsed: { name: BoostName; value: string }[];
 } {
+  const baseTimeMs = TREE_RECOVERY_TIME * 1000;
   const { bumpkin } = game;
   let totalSeconds = TREE_RECOVERY_TIME;
-  const boostsUsed: BoostName[] = [];
+  const boostsUsed: { name: BoostName; value: string }[] = [];
 
-  // If Tree Turnaround skill and instant growth
+  const treeTurnaroundLevel = getSkillLevel(bumpkin.skills, "Tree Turnaround");
   if (
-    bumpkin.skills["Tree Turnaround"] &&
+    treeTurnaroundLevel &&
+    prngArgs &&
     prngChance({
-      farmId,
-      itemId,
-      counter,
-      chance: 15,
+      ...prngArgs,
+      chance: SKILL_RANKS["Tree Turnaround"].ranks[treeTurnaroundLevel - 1],
       criticalHitName: "Tree Turnaround",
     })
   ) {
-    boostsUsed.push("Tree Turnaround");
-    return {
-      time: createdAt - TREE_RECOVERY_TIME * 1000,
-      boostsUsed,
-    };
+    boostsUsed.push({ name: "Tree Turnaround", value: "Instant" });
+    return { baseTimeMs, recoveryTimeMs: 0, boostsUsed };
   }
 
   const hasApprenticeBeaver = isCollectibleBuilt({
@@ -220,46 +292,105 @@ export function getChoppedAt({
 
   if (hasBeaverReady) {
     totalSeconds = totalSeconds * 0.5;
-    if (hasForemanBeaver) boostsUsed.push("Foreman Beaver");
-    else if (hasApprenticeBeaver) boostsUsed.push("Apprentice Beaver");
+    if (hasForemanBeaver)
+      boostsUsed.push({ name: "Foreman Beaver", value: "x0.5" });
+    else if (hasApprenticeBeaver)
+      boostsUsed.push({ name: "Apprentice Beaver", value: "x0.5" });
   }
 
-  if (bumpkin.skills["Tree Charge"]) {
-    boostsUsed.push("Tree Charge");
-    totalSeconds = totalSeconds * 0.9;
+  const treeChargeLevel = getSkillLevel(bumpkin.skills, "Tree Charge");
+  if (treeChargeLevel) {
+    const m = SKILL_RANKS["Tree Charge"].ranks[treeChargeLevel - 1];
+    boostsUsed.push({ name: "Tree Charge", value: `x${m}` });
+    totalSeconds = totalSeconds * m;
   }
 
-  const hasSuperTotem = isTemporaryCollectibleActive({
-    name: "Super Totem",
-    game,
-  });
-  const hasTimeWarpTotem = isTemporaryCollectibleActive({
-    name: "Time Warp Totem",
-    game,
-  });
+  // The temporary tree boosts (totems, Timber Hourglass, Badger Shrine) are
+  // retroactive speed-rate windows (see boostWindows), so they're excluded from
+  // the baked recovery here — the recovery left is the permanent-boost-only base
+  // duration. Not recorded in boostsUsed; their contribution is derived over the
+  // recovery, not baked at chop time.
 
-  const hasSuperTotemOrTimeWarpTotem = hasSuperTotem || hasTimeWarpTotem;
-
-  if (hasSuperTotemOrTimeWarpTotem) {
-    totalSeconds = totalSeconds * 0.5;
-    if (hasSuperTotem) boostsUsed.push("Super Totem");
-    else if (hasTimeWarpTotem) boostsUsed.push("Time Warp Totem");
-  }
-
-  if (isTemporaryCollectibleActive({ name: "Timber Hourglass", game })) {
-    totalSeconds = totalSeconds * 0.75;
-    boostsUsed.push("Timber Hourglass");
-  }
-
-  if (isTemporaryCollectibleActive({ name: "Badger Shrine", game })) {
-    totalSeconds = totalSeconds * 0.75;
-    boostsUsed.push("Badger Shrine");
-  }
-
-  const buff = TREE_RECOVERY_TIME - totalSeconds;
-
-  return { time: createdAt - buff * 1000, boostsUsed };
+  return {
+    baseTimeMs,
+    recoveryTimeMs: totalSeconds * 1000,
+    boostsUsed,
+  };
 }
+
+/**
+ * The chop time to persist, plus the base recovery duration.
+ *
+ * Speed-rate model: store the REAL chop time and a `baseDurationMs` carrying
+ * only the permanent boosts; the temporary boosts (totems/Timber Hourglass/
+ * Badger Shrine) are derived live from windows so they credit only the overlap
+ * and apply retroactively. Uses getTreeRecoveryTimeForDisplay for boost logic.
+ */
+export function getChoppedAt({ game, createdAt, prngArgs }: GetChoppedAtArgs): {
+  time: number;
+  baseDurationMs: number;
+  boostsUsed: { name: BoostName; value: string }[];
+} {
+  const { recoveryTimeMs, boostsUsed } = getTreeRecoveryTimeForDisplay({
+    game,
+    prngArgs,
+  });
+
+  return { time: createdAt, baseDurationMs: recoveryTimeMs, boostsUsed };
+}
+
+/**
+ * When a chopped tree is ready to chop again: `choppedAt` plus `baseDurationMs`
+ * of work, derived live from the tree boost windows. A tree with no marker reads
+ * as the raw recovery time.
+ */
+export function getTreeReadyAt(tree: Tree, game: GameState): number {
+  const { baseDurationMs, choppedAt } = tree.wood;
+
+  return computeReadyAt({
+    startedAt: choppedAt,
+    baseDurationMs: baseDurationMs ?? TREE_RECOVERY_TIME * 1000,
+    windows: getTreeBoostWindows(game),
+  });
+}
+
+/**
+ * Calculate Money Tree reward using PRNG
+ */
+export function getReward({
+  skills,
+  farmId,
+  itemId,
+  counter,
+}: {
+  skills: Skills;
+  farmId: number;
+  itemId: number;
+  counter: number;
+}): {
+  reward: Reward | undefined;
+  boostsUsed: { name: BoostName; value: string }[];
+} {
+  const moneyTreeLevel = getSkillLevel(skills, "Money Tree");
+  if (
+    moneyTreeLevel &&
+    prngChance({
+      farmId,
+      itemId,
+      counter,
+      chance: SKILL_RANKS["Money Tree"].ranks[moneyTreeLevel - 1],
+      criticalHitName: "Money Tree",
+    })
+  ) {
+    return {
+      reward: { coins: 200 },
+      boostsUsed: [{ name: "Money Tree", value: "200" }],
+    };
+  }
+
+  return { reward: undefined, boostsUsed: [] };
+}
+
 /**
  * Returns the amount of axe required to chop down a tree
  */
@@ -268,16 +399,16 @@ export function getRequiredAxeAmount(
   gameState: GameState,
   id: string,
 ) {
-  const boostsUsed: BoostName[] = [];
+  const boostsUsed: { name: BoostName; value: string }[] = [];
   if (isCollectibleBuilt({ name: "Foreman Beaver", game: gameState })) {
-    boostsUsed.push("Foreman Beaver");
+    boostsUsed.push({ name: "Foreman Beaver", value: "Free" });
     return { amount: new Decimal(0), boostsUsed };
   }
 
   const multiplier = gameState.trees[id]?.multiplier ?? 1;
 
   if (inventory.Logger?.gte(1)) {
-    boostsUsed.push("Logger");
+    boostsUsed.push({ name: "Logger", value: "x0.5" });
     return { amount: new Decimal(0.5).mul(multiplier), boostsUsed };
   }
 
@@ -291,11 +422,11 @@ export function chop({
   createdAt = Date.now(),
 }: Options): GameState {
   return produce(state, (stateCopy) => {
-    const { trees, bumpkin, inventory } = stateCopy;
-
-    if (bumpkin === undefined) {
-      throw new Error("You do not have a Bumpkin!");
-    }
+    const {
+      trees,
+      bumpkin: { skills },
+      inventory,
+    } = stateCopy;
 
     const { amount: requiredAxes, boostsUsed: axeBoostsUsed } =
       getRequiredAxeAmount(state.inventory, state, action.index);
@@ -315,38 +446,71 @@ export function chop({
       throw new Error("Tree is not placed");
     }
 
-    if (!canChop(tree, createdAt)) {
+    if (!canChop(tree, stateCopy, createdAt)) {
       throw new Error(CHOP_ERRORS.STILL_GROWING);
     }
 
-    const { amount: woodHarvested, boostsUsed: woodHarvestedBoostsUsed } =
-      tree.wood.amount !== undefined
-        ? { amount: tree.wood.amount, boostsUsed: [] }
-        : getWoodDropAmount({
-            game: stateCopy,
-            id: action.index,
-            criticalDropGenerator: (name) =>
-              !!(tree.wood.criticalHit?.[name] ?? 0),
-          });
-    const woodAmount = inventory.Wood || new Decimal(0);
-
     const treeName = tree.name ?? "Tree";
-
-    const { time, boostsUsed: choppedAtBoostsUsed } = getChoppedAt({
-      createdAt,
-      game: stateCopy,
+    const prngObject = {
       farmId,
       itemId: KNOWN_IDS[treeName],
       counter:
         stateCopy.farmActivity[
           `${treeName === "Tree" ? "Basic Tree" : treeName} Chopped`
         ] ?? 0,
+    };
+
+    const { amount: woodHarvested, boostsUsed: woodHarvestedBoostsUsed } =
+      tree.wood.amount !== undefined
+        ? { amount: tree.wood.amount, boostsUsed: [] }
+        : getWoodDropAmount({
+            game: stateCopy,
+            tree,
+            now: createdAt,
+            ...prngObject,
+          });
+    const woodAmount = inventory.Wood || new Decimal(0);
+
+    const {
+      time,
+      baseDurationMs,
+      boostsUsed: choppedAtBoostsUsed,
+    } = getChoppedAt({
+      createdAt,
+      game: stateCopy,
+      prngArgs: prngObject,
     });
 
-    tree.wood = { choppedAt: time };
+    tree.wood.choppedAt = time;
+    // Speed-rate model: real choppedAt + the base recovery duration.
+    tree.wood.baseDurationMs = baseDurationMs;
 
     inventory.Axe = axeAmount.sub(requiredAxes);
     inventory.Wood = woodAmount.add(woodHarvested);
+
+    // Apply reward: honor legacy stored reward OR calculate new one via PRNG
+    const { reward: treeReward, boostsUsed: rewardBoostsUsed } = tree.wood
+      .reward
+      ? { reward: tree.wood.reward, boostsUsed: [] }
+      : getReward({
+          skills,
+          farmId,
+          itemId: prngObject.itemId,
+          counter: prngObject.counter,
+        });
+
+    if (treeReward?.coins) {
+      stateCopy.coins =
+        stateCopy.coins + treeReward.coins * (tree.multiplier ?? 1);
+    }
+
+    if (treeReward?.items) {
+      treeReward.items.forEach((item) => {
+        stateCopy.inventory[item.name] = (
+          stateCopy.inventory[item.name] || new Decimal(0)
+        ).add(item.amount);
+      });
+    }
 
     stateCopy.farmActivity = trackFarmActivity(
       "Tree Chopped",
@@ -359,8 +523,15 @@ export function chop({
       stateCopy.farmActivity,
     );
 
+    mfTrack("resource_collected", {
+      resource_type: "Wood",
+      amount: Number(woodHarvested),
+    });
+
     delete tree.wood.amount;
     delete tree.wood.seed;
+    delete tree.wood.criticalHit;
+    delete tree.wood.reward;
 
     stateCopy.boostsUsedAt = updateBoostUsed({
       game: stateCopy,
@@ -368,6 +539,7 @@ export function chop({
         ...choppedAtBoostsUsed,
         ...woodHarvestedBoostsUsed,
         ...axeBoostsUsed,
+        ...rewardBoostsUsed,
       ],
       createdAt,
     });

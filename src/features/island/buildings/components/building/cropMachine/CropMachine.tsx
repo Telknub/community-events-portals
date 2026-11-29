@@ -1,35 +1,40 @@
-import React, { useContext, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 
 import { CropMachineModal } from "./CropMachineModal";
 import { BuildingImageWrapper } from "../BuildingImageWrapper";
 import { PIXEL_SCALE } from "features/game/lib/constants";
 import { ITEM_DETAILS } from "features/game/types/images";
-import { MachineState } from "features/game/lib/gameMachine";
+import type { MachineState } from "features/game/lib/gameMachine";
 import { Context } from "features/game/GameProvider";
 import { useInterpret, useSelector } from "@xstate/react";
 import {
-  Context as CropMachineContext,
-  MachineInterpreter,
+  type Context as CropMachineContext,
+  type MachineInterpreter,
   cropStateMachine,
   findGrowingCropPackIndex,
   hasReadyCrops,
-  CropMachineState,
+  type CropMachineState,
   isCropPackReady,
+  useCropMachineLiveNow,
 } from "./lib/cropMachine";
 import { Planting } from "./components/Planting";
 import { Sprouting } from "./components/Sprouting";
 import { Maturing } from "./components/Maturing";
 import { Harvesting } from "./components/Harvesting";
-import { CropMachineBuilding } from "features/game/types/game";
+import type { CropMachineBuilding } from "features/game/types/game";
 
-import { AddSeedsInput } from "features/game/events/landExpansion/supplyCropMachine";
+import type { AddSeedsInput } from "features/game/events/landExpansion/supplyCropMachine";
 import { SUNNYSIDE } from "assets/sunnyside";
-import { useNow } from "lib/utils/hooks/useNow";
+import {
+  getResolvedCropMachineQueue,
+  useCropMachineView,
+} from "./lib/cropMachineView";
+import { getCropMachineBoostWindows } from "features/game/lib/boostWindows";
 
 const _cropMachine = (id: string) => (state: MachineState) => {
   const machines = state.context.state.buildings["Crop Machine"];
 
-  if (!machines) return null;
+  if (!machines) return undefined;
 
   return machines.find((machine) => machine.id === id);
 };
@@ -49,24 +54,47 @@ export const CropMachine: React.FC<Props> = ({ id }) => {
   const { gameService, showAnimations } = useContext(Context);
   const [showModal, setShowModal] = useState(false);
 
-  const now = useNow({ live: true });
-
   const cropMachine = useSelector(
     gameService,
     _cropMachine(id),
   ) as CropMachineBuilding;
-  const queue = cropMachine?.queue ?? [];
+  // On a windowed machine (speed-rate model) the stored pack timings are caches
+  // refreshed only on events; the view substitutes the DERIVED timings so a
+  // Tortoise Shrine placed or expiring mid-grow is reflected live.
+  const { queue, windowed, windows } = useCropMachineView(cropMachine);
+
+  const now = useCropMachineLiveNow(queue);
 
   const cropMachineContext: CropMachineContext = {
-    growingCropPackIndex: findGrowingCropPackIndex(queue),
+    growingCropPackIndex: findGrowingCropPackIndex(queue, now),
     queue,
     unallocatedOilTime: cropMachine.unallocatedOilTime ?? 0,
-    canHarvest: hasReadyCrops(queue),
+    canHarvest: hasReadyCrops(queue, now),
   };
 
   const cropMachineService = useInterpret(cropStateMachine, {
     context: cropMachineContext,
   }) as unknown as MachineInterpreter;
+
+  // The interpreter takes `cropMachineContext` only at creation; every later
+  // change reaches it as an event. Crop-machine events send their own (see the
+  // handlers below), but a WINDOWED machine's queue can also change with no
+  // event at all — a Tortoise Shrine placed or expiring mid-grow re-derives
+  // every pack's timing. Without this the 1s TICK would keep re-deriving the
+  // sprite stage, `canHarvest` and running/paused from the stale queue while
+  // the modal already shows the new times. `queue` is identity-stable out of
+  // `useCropMachineView`'s `useMemo`, so this only fires on a real change.
+  const syncedQueue = useRef(queue);
+  useEffect(() => {
+    if (syncedQueue.current === queue) return;
+    syncedQueue.current = queue;
+
+    cropMachineService.send({
+      type: "SUPPLY_MACHINE",
+      updatedQueue: queue,
+      updatedUnallocatedOilTime: cropMachine.unallocatedOilTime ?? 0,
+    });
+  }, [queue, cropMachineService, cropMachine.unallocatedOilTime]);
 
   const growingCropPackStage = useSelector(
     cropMachineService,
@@ -78,7 +106,11 @@ export const CropMachine: React.FC<Props> = ({ id }) => {
 
   const handleClick = () => setShowModal(true);
   const handleAddSeeds = (seeds: AddSeedsInput) => {
-    const updated = gameService.send({ type: "cropMachine.supplied", seeds });
+    const updated = gameService.send({
+      type: "cropMachine.supplied",
+      seeds,
+      machineId: id,
+    });
 
     const machines = updated.context.state.buildings[
       "Crop Machine"
@@ -95,10 +127,58 @@ export const CropMachine: React.FC<Props> = ({ id }) => {
     });
   };
 
+  // Harvest every ready pack, one regular harvest event each. Harvesting
+  // removes the pack from the queue, so look up the next ready one each time.
+  // Readiness comes from the resolved queue (same as the modal): on a windowed
+  // machine the stored `readyAt`s are caches that boosts may have outdated.
+  const handleHarvestAll = () => {
+    let queue: CropMachineBuilding["queue"] = [];
+
+    for (let i = 0; i < 100; i++) {
+      const state = gameService.getSnapshot().context.state;
+      const machine = (
+        state.buildings["Crop Machine"] as CropMachineBuilding[]
+      ).find((m) => m.id === id);
+      queue = machine?.queue ?? [];
+      const resolvedQueue = machine
+        ? getResolvedCropMachineQueue(
+            machine,
+            getCropMachineBoostWindows(state),
+          )
+        : [];
+
+      // Resolved packs map 1:1 onto the stored queue, so indices line up.
+      const packIndex = resolvedQueue.findIndex((pack) =>
+        isCropPackReady(pack, Date.now()),
+      );
+      if (packIndex < 0) break;
+
+      const updated = gameService.send({
+        type: "cropMachine.harvested",
+        packIndex,
+        machineId: id,
+      });
+
+      queue =
+        (
+          updated.context.state.buildings[
+            "Crop Machine"
+          ] as CropMachineBuilding[]
+        ).find((m) => m.id === id)?.queue ?? [];
+    }
+
+    cropMachineService.send({
+      type: "HARVEST_CROPS",
+      updatedQueue: queue ?? [],
+      updatedUnallocatedOilTime: cropMachine.unallocatedOilTime ?? 0,
+    });
+  };
+
   const handleHarvestPack = (packIndex: number) => {
     const updated = gameService.send({
       type: "cropMachine.harvested",
       packIndex,
+      machineId: id,
     });
 
     const machines = updated.context.state.buildings[
@@ -116,10 +196,31 @@ export const CropMachine: React.FC<Props> = ({ id }) => {
     });
   };
 
+  const handleRemovePack = (packIndex: number) => {
+    const updatedState = gameService.send({
+      type: "cropMachine.packRemoved",
+      packIndex,
+      machineId: id,
+    });
+
+    const machines = updatedState.context.state.buildings["Crop Machine"];
+
+    const updatedMachine = machines?.find((machine) => machine.id === id);
+
+    if (!updatedMachine) return;
+
+    cropMachineService.send({
+      type: "SUPPLY_MACHINE",
+      updatedQueue: updatedMachine.queue ?? [],
+      updatedUnallocatedOilTime: updatedMachine.unallocatedOilTime ?? 0,
+    });
+  };
+
   const handleAddOil = (oil: number) => {
     const updated = gameService.send({
-      type: "cropMachine.supplied",
+      type: "cropMachine.oilSupplied",
       oil,
+      machineId: id,
     });
 
     const machines = updated.context.state.buildings[
@@ -133,7 +234,7 @@ export const CropMachine: React.FC<Props> = ({ id }) => {
     cropMachineService.send({
       type: "SUPPLY_MACHINE",
       updatedQueue: updatedMachine.queue ?? [],
-      updatedUnallocatedOilTime: cropMachine.unallocatedOilTime ?? 0,
+      updatedUnallocatedOilTime: updatedMachine.unallocatedOilTime ?? 0,
     });
   };
 
@@ -220,10 +321,15 @@ export const CropMachine: React.FC<Props> = ({ id }) => {
         service={cropMachineService}
         queue={queue}
         unallocatedOilTime={cropMachine.unallocatedOilTime ?? 0}
+        machine={cropMachine}
+        windowed={windowed}
+        windows={windows}
         show={showModal}
         onClose={() => setShowModal(false)}
         onAddSeeds={handleAddSeeds}
         onHarvestPack={handleHarvestPack}
+        onHarvestAll={handleHarvestAll}
+        onRemovePack={handleRemovePack}
         onAddOil={handleAddOil}
       />
     </>

@@ -1,10 +1,10 @@
 import React, { useState } from "react";
 
 import { Button } from "components/ui/Button";
-import { Bid } from "features/game/types/game";
+import type { Bid } from "features/game/types/game";
 
 import { AuctionLeaderboardTable } from "./AuctionLeaderboardTable";
-import { AuctionResults } from "features/game/lib/auctionMachine";
+import type { AuctionResults } from "features/game/lib/auctionMachine";
 import { Label } from "components/ui/Label";
 import { useCountdown } from "lib/utils/hooks/useCountdown";
 import { TimerDisplay } from "./AuctionDetails";
@@ -34,7 +34,7 @@ export const Winner: React.FC<Props> = ({ onMint, bid, farmId, results }) => {
             <p className="text-xs mb-2">{t("winner.mintTime")}</p>
             <TimerDisplay time={countdown} />
             <a
-              href="https://docs.sunflower-land.com/getting-started/crypto-and-digital-collectibles"
+              href="https://docs.sunflower-land.com/web3-and-economy/wallets-and-collectibles"
               className="mx-auto text-xxs underline text-center pb-2 pt-2"
               target="_blank"
               rel="noreferrer"
@@ -65,7 +65,7 @@ export const Winner: React.FC<Props> = ({ onMint, bid, farmId, results }) => {
       <p className="text-xs mb-2">{t("winner.mintTime")}</p>
       <TimerDisplay time={countdown} />
       <a
-        href="https://docs.sunflower-land.com/getting-started/crypto-and-digital-collectibles"
+        href="https://docs.sunflower-land.com/web3-and-economy/wallets-and-collectibles"
         className="mx-auto text-xxs underline text-center pb-2 pt-2"
         target="_blank"
         rel="noreferrer"

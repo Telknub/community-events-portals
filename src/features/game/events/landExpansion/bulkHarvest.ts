@@ -1,11 +1,12 @@
 import Decimal from "decimal.js-light";
 import { produce } from "immer";
 
-import { CropName, CROPS } from "../../types/crops";
-import { CropPlot, GameState } from "../../types/game";
+import { type CropName, CROPS } from "../../types/crops";
+import type { CropPlot, GameState } from "../../types/game";
+import { getAffectedWeather } from "./plant";
 import { harvestCropFromPlot, isReadyToHarvest } from "./harvest";
 import { updateBoostUsed } from "../../types/updateBoostUsed";
-import { BoostName } from "../../types/game";
+import type { BoostName } from "../../types/game";
 
 export type BulkHarvestAction = {
   type: "crops.bulkHarvested";
@@ -15,6 +16,7 @@ type Options = {
   state: Readonly<GameState>;
   action: BulkHarvestAction;
   createdAt?: number;
+  farmId: number;
 };
 
 export const getCropsToHarvest = (state: GameState, now = Date.now()) => {
@@ -24,8 +26,20 @@ export const getCropsToHarvest = (state: GameState, now = Date.now()) => {
 
   Object.entries(state.crops).forEach(([plotId, plot]) => {
     if (!plot.crop) return;
+    // Exclude plots destroyed by tornado, tsunami, greatFreeze
+    if (getAffectedWeather({ id: plotId, game: state, createdAt: now })) {
+      return;
+    }
 
-    if (isReadyToHarvest(now, plot.crop, CROPS[plot.crop.name])) {
+    if (
+      isReadyToHarvest(
+        now,
+        plot.crop,
+        CROPS[plot.crop.name],
+        state,
+        plot.fertiliser,
+      )
+    ) {
       readyPlots[plotId] = plot;
       readyCrops[plot.crop.name] = (readyCrops[plot.crop.name] || 0) + 1;
     }
@@ -37,6 +51,7 @@ export const getCropsToHarvest = (state: GameState, now = Date.now()) => {
 export function bulkHarvest({
   state,
   createdAt = Date.now(),
+  farmId,
 }: Options): GameState {
   return produce(state, (stateCopy) => {
     const { crops: plots, bumpkin } = stateCopy;
@@ -51,7 +66,7 @@ export function bulkHarvest({
       throw new Error("No crops ready to harvest");
     }
 
-    const allBoostsUsed: BoostName[] = [];
+    const allBoostsUsed: { name: BoostName; value: string }[] = [];
     const cropAmounts: Partial<Record<CropName, number>> = {};
 
     // Harvest all ready crops
@@ -62,6 +77,7 @@ export function bulkHarvest({
             plotId,
             game: stateCopy,
             createdAt,
+            farmId,
           });
 
         allBoostsUsed.push(...boostsUsed);

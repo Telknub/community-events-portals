@@ -1,8 +1,8 @@
-import { KingdomLeaderboard } from "../expansion/components/leaderboard/actions/leaderboard";
-import { BoostType, BoostValue } from "../types/boosts";
-import { BumpkinItem } from "../types/bumpkin";
-import { getKeys } from "../types/decorations";
-import {
+import type { KingdomLeaderboard } from "../expansion/components/leaderboard/actions/leaderboard";
+import { getKeys } from "lib/object";
+import type { BoostType, BoostValue } from "../types/boosts";
+import type { BumpkinItem } from "../types/bumpkin";
+import type {
   FactionBanner,
   FactionName,
   FactionPrize,
@@ -283,6 +283,19 @@ export const FACTION_BONUS_WEEKS = [
   "2025-10-27",
   "2025-11-24",
   "2025-12-29",
+  "2026-01-19",
+  "2026-01-26",
+  "2026-02-23",
+  "2026-03-23",
+  "2026-04-27",
+  "2026-05-25",
+  "2026-06-22",
+  "2026-07-27",
+  "2026-08-24",
+  "2026-09-28",
+  "2026-10-26",
+  "2026-11-23",
+  "2026-12-21",
 ];
 
 export const FACTION_PRIZES: (week: string) => Record<number, FactionPrize> = (
@@ -585,6 +598,7 @@ export function getFactionPetBoostMultiplier(game: GameState) {
 
   if (lastWeekStreak < 2) return 1;
 
+  // Set on week rollover in API populateFactionPet; see factionPetQualifiesForBoost.ts
   const qualifiesForBoost = game.faction?.pet?.qualifiesForBoost ?? false;
 
   if (!qualifiesForBoost) return 1;

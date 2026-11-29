@@ -3,7 +3,7 @@ import React, { useContext } from "react";
 import { Label } from "components/ui/Label";
 import { Button } from "components/ui/Button";
 
-import {
+import type {
   AuctionResults,
   MachineInterpreter,
 } from "features/game/lib/auctionMachine";
@@ -49,14 +49,14 @@ export const TieBreaker: React.FC<Props> = ({
         {`So close! You bid the exact same resources as the ${toOrdinalSuffix(
           results.supply,
         )} bid.`}{" "}
-        {t("tieBreaker.closeBid")}
+        {t("tieBreaker.ascensionRule")}
       </p>
       <p className="text-xs  mb-1 text-center px-2">
         {t("tieBreaker.betterLuck")}
       </p>
       <a
         className="underline hover:text-blue-500 text-xxs text-center"
-        href="https://docs.sunflower-land.com/getting-started/crypto-and-digital-collectibles"
+        href="https://docs.sunflower-land.com/web3-and-economy/wallets-and-collectibles"
         target="_blank"
         rel="noreferrer"
       >

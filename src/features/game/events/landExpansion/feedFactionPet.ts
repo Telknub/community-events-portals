@@ -8,9 +8,12 @@ import {
   getFactionWeekday,
 } from "features/game/lib/factions";
 import { isWearableActive } from "features/game/lib/wearables";
-import { BoostType, BoostValue } from "features/game/types/boosts";
-import { ConsumableName, CONSUMABLES } from "features/game/types/consumables";
+import type { BoostType, BoostValue } from "features/game/types/boosts";
 import {
+  type ConsumableName,
+  CONSUMABLES,
+} from "features/game/types/consumables";
+import type {
   BoostName,
   FactionPetRequest,
   GameState,
@@ -25,7 +28,11 @@ const isPawShieldActive = (game: GameState) =>
 export const getKingdomPetBoost = (
   game: GameState,
   marks: number,
-): [number, Partial<Record<BoostType, BoostValue>>, BoostName[]] => {
+): [
+  number,
+  Partial<Record<BoostType, BoostValue>>,
+  { name: BoostName; value: string }[],
+] => {
   const [wearablesBoost, wearablesLabels] = getFactionWearableBoostAmount(
     game,
     marks,
@@ -38,11 +45,11 @@ export const getKingdomPetBoost = (
   };
 
   let pawShieldBoost = 0;
-  const boostUsed: BoostName[] = [];
+  const boostUsed: { name: BoostName; value: string }[] = [];
   if (isPawShieldActive(game)) {
     pawShieldBoost = marks * 0.25;
     boosts["Paw Shield"] = `+${0.25 * 100}%`;
-    boostUsed.push("Paw Shield");
+    boostUsed.push({ name: "Paw Shield", value: "+25%" });
   }
 
   return [wearablesBoost + rankBoost + pawShieldBoost, boosts, boostUsed];
@@ -128,6 +135,11 @@ export function feedFactionPet({
     const request = requests[action.requestIndex];
     const foodBalance = stateCopy.inventory[request.food] ?? new Decimal(0);
     const { amount = 1 } = action;
+
+    if (!Number.isInteger(amount) || amount <= 0) {
+      throw new Error("Invalid amount");
+    }
+
     const requestAmount = request.quantity * amount;
     const week = getWeekKey({ date: new Date(createdAt) });
     const day = getFactionWeekday(createdAt);

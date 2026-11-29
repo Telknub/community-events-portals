@@ -1,7 +1,7 @@
 import mapJSON from "assets/map/retreat.json";
 
-import { SceneId } from "../mmoMachine";
-import { BaseScene, NPCBumpkin } from "./BaseScene";
+import type { SceneId } from "../mmoMachine";
+import { BaseScene, type NPCBumpkin } from "./BaseScene";
 import { interactableModalManager } from "../ui/InteractableModals";
 import {
   getCachedMarketPrices,
@@ -137,15 +137,6 @@ export class RetreatScene extends BaseScene {
     this.add.sprite(532, 51, "raffle_disc").setDepth(1000000000);
 
     this.add.sprite(147, 200, "exchange_disc").setDepth(1000000000);
-
-    const wishingWell = this.add.sprite(532, 71, "wishing_well");
-    wishingWell.setInteractive({ cursor: "pointer" }).on("pointerdown", () => {
-      if (this.checkDistanceToSprite(wishingWell, 75)) {
-        interactableModalManager.open("wishingWell");
-      } else {
-        this.currentPlayer?.speak(translate("base.iam.far.away"));
-      }
-    });
 
     this.add.sprite(513, 404, "balloon");
 

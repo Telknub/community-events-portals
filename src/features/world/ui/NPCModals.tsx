@@ -1,7 +1,7 @@
 import { useActor } from "@xstate/react";
 import { CloseButtonPanel } from "features/game/components/CloseablePanel";
 import { SpeakingModal } from "features/game/components/SpeakingModal";
-import { NPCName, NPC_WEARABLES, acknowledgeNPC } from "lib/npcs";
+import { type NPCName, NPC_WEARABLES, acknowledgeNPC } from "lib/npcs";
 import React, { useContext, useEffect, useState } from "react";
 import { Modal } from "components/ui/Modal";
 import { DeliveryPanel } from "./deliveries/DeliveryPanel";
@@ -18,7 +18,7 @@ import { GarbageCollectorModal } from "features/helios/components/garbageCollect
 import { Hopper } from "./npcs/Hopper";
 import { JoinFactionModal } from "./factions/JoinFactionModal";
 import { EmblemsTrading } from "./factions/emblemTrading/EmblemsTrading";
-import { KingdomChoresPanel } from "./factions/chores/KingdomChoresPanel";
+import { SecretMinigamesHubModal } from "./kingdom/SecretMinigamesHubModal";
 import { OuterPanel } from "components/ui/Panel";
 import { FactionKitchenPanel } from "./factions/FactionKitchenPanel";
 import { PortalNPCExample } from "features/portal/example/components/PortalNPCExample";
@@ -38,15 +38,37 @@ import { Rocketman } from "./npcs/Rocketman";
 import { MegaBountyBoard } from "./flowerShop/MegaBountyBoard";
 import { IncineratorModal } from "features/goblins/incinerator";
 import { Context } from "features/game/GameProvider";
-import { PetShop } from "features/pets/PetShop";
+import { PetShop } from "features/pets/petShop/PetShop";
+import { Streams } from "features/game/components/modal/components/Streams";
+import { HalloweenGift } from "./HalloweenGift";
 
 class NpcModalManager {
   private listener?: (npc: NPCName, isOpen: boolean) => void;
+  private closeListeners = new Set<() => void>();
+  private opened = false;
+
+  public get isOpen() {
+    return this.opened;
+  }
 
   public open(npc: NPCName) {
     if (this.listener) {
+      this.opened = true;
       this.listener(npc, true);
     }
+  }
+
+  public close() {
+    this.opened = false;
+    this.closeListeners.forEach((cb) => cb());
+  }
+
+  /** Runs `cb` each time the NPC modal closes. Returns an unsubscribe. */
+  public onClose(cb: () => void) {
+    this.closeListeners.add(cb);
+    return () => {
+      this.closeListeners.delete(cb);
+    };
   }
 
   public listen(cb: (npc: NPCName, isOpen: boolean) => void) {
@@ -75,6 +97,8 @@ export const NPCModals: React.FC<Props> = ({ id }) => {
     npcModalManager.listen((npc) => {
       setNpc(npc);
     });
+
+    return () => npcModalManager.close();
   }, []);
 
   const closeModal = () => {
@@ -82,6 +106,7 @@ export const NPCModals: React.FC<Props> = ({ id }) => {
       acknowledgeNPC(npc);
     }
     setNpc(undefined);
+    npcModalManager.close();
   };
 
   const isSeparateModal = npc === "Chun Long" || npc === "hammerin harry";
@@ -149,6 +174,8 @@ export const NPCModals: React.FC<Props> = ({ id }) => {
             ]}
           />
         )}
+
+        {npc === "streamer" && <Streams onClose={closeModal} />}
 
         {npc === "marcus" && (
           <SpeakingModal
@@ -268,19 +295,6 @@ export const NPCModals: React.FC<Props> = ({ id }) => {
         {npc === "haymitch" && (
           <EmblemsTrading onClose={closeModal} emblem="Bumpkin Emblem" />
         )}
-        {/* Faction Chores */}
-        {npc === "grizzle" && (
-          <KingdomChoresPanel onClose={closeModal} npc={npc} />
-        )}
-        {npc === "buttercup" && (
-          <KingdomChoresPanel onClose={closeModal} npc={npc} />
-        )}
-        {npc === "shadow" && (
-          <KingdomChoresPanel onClose={closeModal} npc={npc} />
-        )}
-        {npc === "flora" && (
-          <KingdomChoresPanel onClose={closeModal} npc={npc} />
-        )}
         {npc === "chef ebon" && (
           <FactionKitchenPanel bumpkinParts={NPC_WEARABLES["chef ebon"]} />
         )}
@@ -294,7 +308,46 @@ export const NPCModals: React.FC<Props> = ({ id }) => {
           <FactionKitchenPanel bumpkinParts={NPC_WEARABLES["chef lumen"]} />
         )}
         {npc === "eldric" && <FactionShop onClose={closeModal} />}
+        {npc === "murmur" && <SecretMinigamesHubModal onClose={closeModal} />}
         {npc === "pet" && <FactionPetPanel onClose={closeModal} />}
+
+        {npc === "Slime Jim" && (
+          <SpeakingModal
+            onClose={closeModal}
+            bumpkinParts={NPC_WEARABLES["Slime Jim"]}
+            message={[
+              {
+                text: translate("npc.Modal.slimeJim"),
+              },
+            ]}
+          />
+        )}
+        {npc === "Slime Joe" && (
+          <SpeakingModal
+            onClose={closeModal}
+            bumpkinParts={NPC_WEARABLES["Slime Joe"]}
+            message={[
+              {
+                text: translate("npc.Modal.slimeJoe"),
+              },
+            ]}
+          />
+        )}
+
+        {npc === "Vampire Jim" && (
+          <HalloweenGift npc="Vampire Jim" onClose={closeModal} />
+        )}
+        {npc === "Skelly Joe" && (
+          <SpeakingModal
+            onClose={closeModal}
+            bumpkinParts={NPC_WEARABLES["Skelly Joe"]}
+            message={[
+              {
+                text: translate("npc.Modal.skellyJoe"),
+              },
+            ]}
+          />
+        )}
       </Modal>
 
       {npc === "hammerin harry" && (

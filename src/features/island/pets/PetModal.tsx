@@ -1,13 +1,13 @@
-import React, { useContext, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import {
   isPetNFT,
-  Pet,
-  PetNFT,
-  PetType,
+  type Pet,
+  type PetNFT,
+  type PetType,
   getPetType,
   PET_CATEGORIES,
   getPetLevel,
-  PetResourceName,
+  type PetResourceName,
 } from "features/game/types/pets";
 import { Modal } from "components/ui/Modal";
 import { InnerPanel, OuterPanel } from "components/ui/Panel";
@@ -20,9 +20,9 @@ import { ResizableBar } from "components/ui/ProgressBar";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { Button } from "components/ui/Button";
 import { Context } from "features/game/GameProvider";
-import { MachineState } from "features/game/lib/gameMachine";
+import type { MachineState } from "features/game/lib/gameMachine";
 import { useSelector } from "@xstate/react";
-import { CookableName } from "features/game/types/consumables";
+import type { CookableName } from "features/game/types/consumables";
 import { ResetFoodRequests } from "./ResetFoodRequests";
 import { PetFeed } from "./PetFeed";
 import { PetFetch } from "./PetFetch";
@@ -36,6 +36,18 @@ import classNames from "classnames";
 import levelUp from "assets/icons/level_up.png";
 import xpIcon from "assets/icons/xp.png";
 import { Checkbox } from "components/ui/Checkbox";
+import { PetGuide, PetGuideButton } from "features/pets/petGuide/PetGuide";
+import { getObjectEntries } from "lib/object";
+import {
+  getPetCategoryLabel,
+  getPetTraitLabel,
+  getPetTypeLabel,
+} from "./lib/petLabels";
+import { useNow } from "lib/utils/hooks/useNow";
+import { isWearableActive } from "features/game/lib/wearables";
+import { getPetFoodRequests } from "features/game/events/pets/feedPet";
+import * as Auth from "features/auth/lib/Provider";
+import type { AuthMachineState } from "features/auth/lib/authMachine";
 
 interface Props {
   show: boolean;
@@ -46,7 +58,9 @@ interface Props {
   petType?: PetType;
 }
 
-const _game = (state: MachineState) => state.context.state;
+const _inventory = (state: MachineState) => state.context.state.inventory;
+const _authToken = (state: AuthMachineState) =>
+  state.context.user.rawToken as string;
 
 export const PetModal: React.FC<Props> = ({
   show,
@@ -55,20 +69,64 @@ export const PetModal: React.FC<Props> = ({
   isTypeFed,
 }) => {
   const { gameService } = useContext(Context);
+  const { authService } = useContext(Auth.Context);
   const { t } = useAppTranslation();
   const [display, setDisplay] = useState<
-    "feeding" | "fetching" | "resetting" | "typeFed"
-  >(isTypeFed ? "typeFed" : "feeding");
+    "feeding" | "fetching" | "resetting" | "typeFed" | "guide"
+  >(() => {
+    if (isTypeFed) {
+      return "typeFed";
+    }
+    return "feeding";
+  });
+  const [previousDisplay, setPreviousDisplay] = useState<
+    "feeding" | "fetching" | "resetting"
+  >("feeding");
   const [showRewards, setShowRewards] = useState(false);
-  const game = useSelector(gameService, _game);
+  const now = useNow({ live: true });
+
+  useEffect(() => {
+    if (show) {
+      queueMicrotask(() =>
+        setDisplay(() => {
+          if (isTypeFed) {
+            return "typeFed";
+          }
+          return "feeding";
+        }),
+      );
+    }
+  }, [show, isTypeFed]);
+
+  const inventory = useSelector(gameService, _inventory);
+  const authToken = useSelector(authService, _authToken);
+
   const isNFTPet = isPetNFT(data);
   const petId = isNFTPet ? data.id : data?.name;
 
   const handleFeed = (food: CookableName) => {
-    gameService.send("pet.fed", {
-      petId,
-      food,
+    const state = gameService.send("pet.fed", { petId, food });
+
+    const hasVictoriaApron = isWearableActive({
+      game: state.context.state,
+      name: "Victoria's Apron",
     });
+    if (hasVictoriaApron) {
+      const petData =
+        typeof petId === "number"
+          ? state.context.state.pets?.nfts?.[petId]
+          : state.context.state.pets?.common?.[petId];
+      if (petData) {
+        const requests = getPetFoodRequests(
+          petData,
+          getPetLevel(petData.experience).level,
+        );
+        const fedRequests = petData.requests.foodFed;
+        if (requests.every((request) => fedRequests?.includes(request))) {
+          gameService.send("SAVE");
+        }
+      }
+    }
   };
 
   const handlePetFetch = (fetch: PetResourceName) => {
@@ -79,12 +137,9 @@ export const PetModal: React.FC<Props> = ({
   };
 
   const handleResetRequests = () => {
-    gameService.send("REVEAL", {
-      event: {
-        type: "reset.petRequests",
-        petId,
-        createdAt: new Date(),
-      },
+    gameService.send("reset.petRequests", {
+      effect: { type: "reset.petRequests", petId },
+      authToken,
     });
   };
 
@@ -93,7 +148,7 @@ export const PetModal: React.FC<Props> = ({
   const petCategory = PET_CATEGORIES[type];
   const { level, percentage, currentProgress, experienceBetweenLevels } =
     getPetLevel(data.experience);
-  const todayDate = new Date().toISOString().split("T")[0];
+  const todayDate = new Date(now).toISOString().split("T")[0];
 
   return (
     <Modal show={show} onHide={onClose}>
@@ -113,14 +168,30 @@ export const PetModal: React.FC<Props> = ({
               </div>
             )}
           </div>
-          <img
-            onClick={onClose}
-            src={SUNNYSIDE.icons.close}
-            alt={data.name}
-            style={{
-              width: `${PIXEL_SCALE * 11}px`,
-            }}
-          />
+          <div className="flex flex-row gap-2 items-center justify-end">
+            {display !== "guide" && (
+              <PetGuideButton
+                onShow={() => {
+                  if (
+                    display === "feeding" ||
+                    display === "fetching" ||
+                    display === "resetting"
+                  ) {
+                    setPreviousDisplay(display);
+                  }
+                  setDisplay("guide");
+                }}
+              />
+            )}
+            <img
+              onClick={onClose}
+              src={SUNNYSIDE.icons.close}
+              alt={data.name}
+              style={{
+                width: `${PIXEL_SCALE * 11}px`,
+              }}
+            />
+          </div>
         </div>
         {/* Pet Information Panel */}
         <InnerPanel>
@@ -135,25 +206,34 @@ export const PetModal: React.FC<Props> = ({
                 })}
               />
             </div>
-            <div className="flex flex-col">
+            <div className="flex flex-col w-2/3">
               {/* Pet Type and Categories */}
               <div className="flex flex-wrap gap-1 mb-2">
                 <Label type="info" className="text-xs">
-                  {getPetType(data)}
+                  {getPetTypeLabel(type)}
                 </Label>
                 <Label type="chill" className="text-xs">
-                  {petCategory.primary}
+                  {getPetCategoryLabel(petCategory.primary)}
                 </Label>
                 {petCategory.secondary && (
                   <Label type="formula" className="text-xs">
-                    {petCategory.secondary}
+                    {getPetCategoryLabel(petCategory.secondary)}
                   </Label>
                 )}
                 {petCategory.tertiary && (
                   <Label type="vibrant" className="text-xs">
-                    {petCategory.tertiary}
+                    {getPetCategoryLabel(petCategory.tertiary)}
                   </Label>
                 )}
+                {isNFTPet &&
+                  data.traits &&
+                  getObjectEntries(data.traits).map(([key, value]) =>
+                    key === "type" ? null : (
+                      <Label type="default" className="text-xs" key={key}>
+                        {getPetTraitLabel(key, value)}
+                      </Label>
+                    ),
+                  )}
               </div>
 
               {/* Level and Experience */}
@@ -227,7 +307,7 @@ export const PetModal: React.FC<Props> = ({
         {display === "resetting" && (
           <ResetFoodRequests
             petData={data}
-            inventory={game.inventory}
+            inventory={inventory}
             todayDate={todayDate}
             handleResetRequests={handleResetRequests}
             onAcknowledged={() => {
@@ -238,6 +318,9 @@ export const PetModal: React.FC<Props> = ({
         )}
         {/* Type Fed UI */}
         {display === "typeFed" && <PetTypeFed type={type} onClose={onClose} />}
+        {display === "guide" && (
+          <PetGuide onClose={() => setDisplay(previousDisplay)} />
+        )}
       </OuterPanel>
       <ModalOverlay
         show={showRewards}

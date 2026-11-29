@@ -4,13 +4,13 @@ import { Label } from "components/ui/Label";
 import { SUNNYSIDE } from "assets/sunnyside";
 import * as AuthProvider from "features/auth/lib/Provider";
 import flowerIcon from "assets/icons/flower_token.webp";
-import { MachineState } from "features/game/lib/gameMachine";
+import type { MachineState } from "features/game/lib/gameMachine";
 import { Context } from "features/game/GameProvider";
 import { useSelector } from "@xstate/react";
 import { useTranslation } from "react-i18next";
 import { CONFIG } from "lib/config";
-import { NetworkName } from "features/game/events/landExpansion/updateNetwork";
-import { AuthMachineState } from "features/auth/lib/authMachine";
+import type { NetworkName } from "features/game/events/landExpansion/updateNetwork";
+import type { AuthMachineState } from "features/auth/lib/authMachine";
 import { getFlowerBalance } from "lib/blockchain/DepositFlower";
 import { DepositAddress } from "./DepositAddress";
 import { AcknowledgeConditions } from "./AcknowledgeConditions";
@@ -22,7 +22,7 @@ import {
   RONIN_MAINNET_NETWORK,
   RONIN_TESTNET_NETWORK,
 } from "features/wallet/Wallet";
-import { useAccount, useSwitchChain } from "wagmi";
+import { useConnection, useSwitchChain } from "wagmi";
 import {
   getDepositPreference,
   setDepositPreference,
@@ -96,8 +96,8 @@ export const DepositFlower: React.FC<{ onClose: () => void }> = ({
   const linkedWallet = useSelector(gameService, _linkedWallet);
   const authToken = useSelector(authService, _authToken);
 
-  const { chainId } = useAccount();
-  const { switchChain, isPending } = useSwitchChain();
+  const { chainId } = useConnection();
+  const { mutate: switchChain, isPending } = useSwitchChain();
 
   const selectedNetwork =
     networkOptions.find((network) => network.chainId === chainId) ??

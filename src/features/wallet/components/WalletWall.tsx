@@ -7,14 +7,15 @@ import { useIsPWA } from "lib/utils/hooks/useIsPWA";
 import { isMobile } from "mobile-device-detect";
 import { useContext, useEffect, useState } from "react";
 import {
-  Connector,
-  CreateConnectorFn,
-  useAccount,
+  type Connector,
+  type CreateConnectorFn,
   useConnect,
+  useConnection,
   useConnections,
   useDisconnect,
+  useConnectors,
 } from "wagmi";
-import { ConnectErrorType } from "wagmi/actions";
+import type { ConnectErrorType } from "wagmi/actions";
 import { RoninButtons } from "./buttons/RoninButtons";
 import { OtherWalletsButton } from "./buttons/OtherWalletsButton";
 import { InjectedProviderButtons } from "./buttons/InjectedProviderButtons";
@@ -29,7 +30,6 @@ import { Context as AuthContext } from "features/auth/lib/Provider";
 import { GoogleButton } from "features/auth/components/buttons/GoogleButton";
 import { Loading } from "features/auth/components";
 import { CONFIG } from "lib/config";
-import { FSLButton } from "features/auth/components/buttons/FSLButton";
 import { WechatButton } from "features/auth/components/buttons/WechatButton";
 import { SignMessage } from "./SignMessage";
 import { FarcasterButton } from "./buttons/FarcasterButton";
@@ -128,13 +128,9 @@ const displayUriListener = (uri: string) => {
 export const WalletWall: React.FC<{
   header?: React.ReactNode;
   screen?: "signin" | "signup" | "walletWall";
-  onSignMessage: ({
-    address,
-    signature,
-  }: {
-    address: string;
-    signature: string;
-  }) => void;
+  onSignMessage:
+    | (({ address, signature }: { address: string; signature: string }) => void)
+    | null;
 }> = ({ header, screen = "walletWall", onSignMessage }) => {
   const { authService } = useContext(AuthContext);
   const { t } = useAppTranslation();
@@ -142,27 +138,28 @@ export const WalletWall: React.FC<{
   const [page, setPage] = useState<"home" | "other" | "ronin">("home");
   const [showLoading, setShowLoading] = useState(false);
   const [hasClickedWallet, setHasClickedWallet] = useState(false);
-  const [deprecatedLogin, setDeprecatedLogin] = useState<
-    "wechat" | "fsl" | null
-  >(null);
+  const [deprecatedLogin, setDeprecatedLogin] = useState<"wechat" | null>(null);
 
-  const { isConnecting, isConnected } = useAccount();
-  const { connect, reset, error, isError, connectors } = useConnect();
-  const { disconnect } = useDisconnect();
+  const { isConnecting, isConnected } = useConnection();
+  const { mutateAsync: asyncConnect, reset, error, isError } = useConnect();
+  const { mutateAsync: asyncDisconnect } = useDisconnect();
   const connections = useConnections();
+  const connectors = useConnectors();
 
   /** Custom code for the WalletConnect deep link used by the Ronin wallet */
   const walletConnectConnector = connectors.filter(
     ({ id }) => id === "walletConnect",
   )[0];
 
-  const [provider, setProvider] = useState<any>(null);
+  const [provider, setProvider] = useState<unknown>(null);
   useEffect(() => {
     (async () => {
-      const provider = await walletConnectConnector.getProvider();
-      setProvider(provider);
+      if (!walletConnectConnector) return;
+      await walletConnectConnector
+        .getProvider()
+        .then((provider) => setProvider(provider));
     })();
-  }, []);
+  }, [walletConnectConnector]);
 
   const setRoninDeepLink = (isOn: boolean) => {
     if (isOn && isMobile) {
@@ -180,12 +177,7 @@ export const WalletWall: React.FC<{
   const isLoginScreen = screen === "signin" || screen === "signup";
   const showWechat = !isMobile && screen !== "signup";
 
-  const deprecatedLoginTitle =
-    deprecatedLogin === "fsl"
-      ? "FSL ID"
-      : deprecatedLogin === "wechat"
-        ? "WeChat"
-        : "";
+  const deprecatedLoginTitle = deprecatedLogin === "wechat" ? "WeChat" : "";
 
   const openDiscord = () => {
     window.open(
@@ -195,16 +187,19 @@ export const WalletWall: React.FC<{
     );
   };
 
-  const onConnect = (connector: Connector | CreateConnectorFn) => {
+  const onConnect = async (connector: Connector | CreateConnectorFn) => {
     setHasClickedWallet(true);
-    connect({ connector });
+    // Disconnect first
+    await onDisconnect();
+    // Connect
+    await asyncConnect({ connector });
   };
 
-  const onDisconnect = () => {
-    disconnect();
-    connections.forEach((connection) =>
-      disconnect({ connector: connection.connector }),
-    );
+  const onDisconnect = async () => {
+    await asyncDisconnect();
+    for (const connection of connections) {
+      await asyncDisconnect({ connector: connection.connector });
+    }
   };
 
   if (showLoading) {
@@ -212,14 +207,14 @@ export const WalletWall: React.FC<{
   }
 
   if (isConnecting) {
-    return <ConnectingToWallet disconnect={disconnect} />;
+    return <ConnectingToWallet disconnect={onDisconnect} />;
   }
 
   if (isError) {
     return <ConnectError error={error} disconnect={reset} />;
   }
 
-  if (isConnected && (!isLoginScreen || hasClickedWallet)) {
+  if (isConnected && onSignMessage && (!isLoginScreen || hasClickedWallet)) {
     return (
       <SignMessage onSignMessage={onSignMessage} onDisconnect={onDisconnect} />
     );
@@ -299,13 +294,6 @@ export const WalletWall: React.FC<{
                 }}
               />
               <SequenceButton onConnect={onConnect} />
-              {isLoginScreen && (
-                <FSLButton
-                  onClick={() => {
-                    setDeprecatedLogin("fsl");
-                  }}
-                />
-              )}
               <OtherWalletsButton
                 onClick={() => setPage("home")}
                 title={t("walletWall.showLess")}
@@ -389,13 +377,6 @@ export const WalletWall: React.FC<{
               <WechatButton
                 onClick={() => {
                   setDeprecatedLogin("wechat");
-                }}
-              />
-            )}
-            {isLoginScreen && (
-              <FSLButton
-                onClick={() => {
-                  setDeprecatedLogin("fsl");
                 }}
               />
             )}

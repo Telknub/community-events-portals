@@ -1,7 +1,7 @@
 import Decimal from "decimal.js-light";
 import { INITIAL_FARM } from "features/game/lib/constants";
-import { GameState } from "features/game/types/game";
-import { completeSocialTask, InGameTaskName } from "./completeSocialTask";
+import type { GameState } from "features/game/types/game";
+import { completeSocialTask, type InGameTaskName } from "./completeSocialTask";
 
 describe("completeSocialTask", () => {
   const now = Date.now();
@@ -90,60 +90,6 @@ describe("completeSocialTask", () => {
 
     expect(state.inventory["Love Charm"]).toEqual(new Decimal(25));
     expect(state.socialTasks?.completed["Link your Telegram"]).toEqual({
-      completedAt: now,
-    });
-  });
-
-  it("completes the 'Upgrade to Petal Paradise' task and gives reward", () => {
-    const state = completeSocialTask({
-      createdAt: now,
-      action: {
-        type: "socialTask.completed",
-        taskId: "Upgrade to Petal Paradise",
-      },
-      state: {
-        ...INITIAL_FARM,
-        island: { type: "spring" },
-      },
-    });
-
-    expect(state.inventory["Love Charm"]).toEqual(new Decimal(25));
-    expect(state.socialTasks?.completed["Upgrade to Petal Paradise"]).toEqual({
-      completedAt: now,
-    });
-  });
-
-  it("throws if 'Complete 50 deliveries' task has less than 50 deliveries", () => {
-    expect(() =>
-      completeSocialTask({
-        createdAt: now,
-        action: {
-          type: "socialTask.completed",
-          taskId: "Complete 50 deliveries",
-        },
-        state: {
-          ...INITIAL_FARM,
-          delivery: { ...INITIAL_FARM.delivery, fulfilledCount: 49 },
-        },
-      }),
-    ).toThrow("Requirement not met");
-  });
-
-  it("completes the 'Complete 50 deliveries' task and gives reward", () => {
-    const state = completeSocialTask({
-      createdAt: now,
-      action: {
-        type: "socialTask.completed",
-        taskId: "Complete 50 deliveries",
-      },
-      state: {
-        ...INITIAL_FARM,
-        delivery: { ...INITIAL_FARM.delivery, fulfilledCount: 50 },
-      },
-    });
-
-    expect(state.inventory["Love Charm"]).toEqual(new Decimal(25));
-    expect(state.socialTasks?.completed["Complete 50 deliveries"]).toEqual({
       completedAt: now,
     });
   });

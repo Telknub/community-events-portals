@@ -1,35 +1,40 @@
 import Decimal from "decimal.js-light";
-import { canMine } from "features/game/lib/resourceNodes";
-import { IRON_RECOVERY_TIME } from "../../lib/constants";
+import { hasRequiredIslandExpansion } from "features/game/lib/hasRequiredIslandExpansion";
 import { trackFarmActivity } from "features/game/types/farmActivity";
-import {
+import type {
   AOE,
   BoostName,
   CriticalHitName,
   GameState,
   Rock,
 } from "../../types/game";
-import {
-  isTemporaryCollectibleActive,
-  isCollectibleBuilt,
-} from "features/game/lib/collectibleBuilt";
+import { isCollectibleBuilt } from "features/game/lib/collectibleBuilt";
 import { produce } from "immer";
 import {
-  Position,
+  type Position,
   isWithinAOE,
 } from "features/game/expansion/placeable/lib/collisionDetection";
 import { FACTION_ITEMS } from "features/game/lib/factions";
+import { getSkillLevel, SKILL_RANKS } from "features/game/types/bumpkinSkills";
 import { getBudYieldBoosts } from "features/game/lib/getBudYieldBoosts";
 import { isWearableActive } from "features/game/lib/wearables";
 import { COLLECTIBLES_DIMENSIONS } from "features/game/types/craftables";
-import { RESOURCE_DIMENSIONS } from "features/game/types/resources";
+import {
+  RESOURCE_DIMENSIONS,
+  type RockName,
+} from "features/game/types/resources";
 import { updateBoostUsed } from "features/game/types/updateBoostUsed";
 import cloneDeep from "lodash.clonedeep";
 import {
   canUseYieldBoostAOE,
+  getRockCycleStartedAt,
   isCollectibleOnFarm,
   setAOELastUsed,
 } from "features/game/lib/aoe";
+import { prngChance } from "lib/prng";
+import { KNOWN_IDS } from "features/game/types";
+import { IRON_RECOVERY_TIME } from "features/game/lib/constants";
+import { canMine } from "features/game/lib/resourceNodes";
 
 export type LandExpansionIronMineAction = {
   type: "ironRock.mined";
@@ -39,78 +44,63 @@ export type LandExpansionIronMineAction = {
 type Options = {
   state: Readonly<GameState>;
   action: LandExpansionIronMineAction;
-  createdAt?: number;
+  createdAt: number;
+  farmId: number;
 };
-
-export enum MINE_ERRORS {
-  NO_PICKAXES = "No pickaxes left",
-  NO_IRON = "No iron",
-  STILL_RECOVERING = "Iron is still recovering",
-  EXPANSION_HAS_NO_IRON = "Expansion has no iron",
-  NO_EXPANSION = "Expansion does not exist",
-  NO_BUMPKIN = "You do not have a Bumpkin",
-}
 
 type GetMinedAtArgs = {
   createdAt: number;
   game: GameState;
 };
 
-const getBoostedTime = ({
-  game,
-}: {
-  game: GameState;
-}): {
-  boostedTime: number;
-  boostsUsed: BoostName[];
-} => {
+/**
+ * Single source of truth for iron recovery boosts. Used by both getMinedAt (game) and UI.
+ */
+export function getIronRecoveryTimeForDisplay({ game }: { game: GameState }): {
+  baseTimeMs: number;
+  recoveryTimeMs: number;
+  boostsUsed: { name: BoostName; value: string }[];
+} {
+  const baseTimeMs = IRON_RECOVERY_TIME * 1000;
   let totalSeconds = IRON_RECOVERY_TIME;
-  const boostsUsed: BoostName[] = [];
+  const boostsUsed: { name: BoostName; value: string }[] = [];
 
-  const superTotemActive = isTemporaryCollectibleActive({
-    name: "Super Totem",
-    game,
-  });
-  const timeWarpTotemActive = isTemporaryCollectibleActive({
-    name: "Time Warp Totem",
-    game,
-  });
-  if (superTotemActive || timeWarpTotemActive) {
-    totalSeconds = totalSeconds * 0.5;
-    if (superTotemActive) boostsUsed.push("Super Totem");
-    else if (timeWarpTotemActive) boostsUsed.push("Time Warp Totem");
+  // The temporary iron boosts (totems, Ore Hourglass, Mole Shrine) are
+  // retroactive speed-rate windows (see boostWindows), so they're excluded from
+  // the baked recovery here — what remains is the permanent-boost-only base
+  // duration.
+
+  const ironHustleLevel = getSkillLevel(game.bumpkin.skills, "Iron Hustle");
+  if (ironHustleLevel) {
+    const v = SKILL_RANKS["Iron Hustle"].ranks[ironHustleLevel - 1];
+    totalSeconds = totalSeconds * v;
+    boostsUsed.push({ name: "Iron Hustle", value: `x${v}` });
   }
 
-  if (isTemporaryCollectibleActive({ name: "Ore Hourglass", game })) {
-    totalSeconds = totalSeconds * 0.5;
-    boostsUsed.push("Ore Hourglass");
-  }
-
-  if (isTemporaryCollectibleActive({ name: "Mole Shrine", game })) {
-    totalSeconds = totalSeconds * 0.75;
-    boostsUsed.push("Mole Shrine");
-  }
-
-  if (game.bumpkin.skills["Iron Hustle"]) {
-    totalSeconds = totalSeconds * 0.7;
-    boostsUsed.push("Iron Hustle");
-  }
-
-  const buff = IRON_RECOVERY_TIME - totalSeconds;
-
-  return { boostedTime: buff * 1000, boostsUsed };
-};
+  return {
+    baseTimeMs,
+    recoveryTimeMs: totalSeconds * 1000,
+    boostsUsed,
+  };
+}
 
 /**
- * Set a mined in the past to make it replenish faster
+ * The mine time to persist, plus the base recovery duration.
+ *
+ * Speed-rate model: store the REAL mine time and a `baseDurationMs` carrying only
+ * the permanent boosts; the temporary boosts are derived live from
+ * windows. Uses getIronRecoveryTimeForDisplay for boost logic.
  */
 export function getMinedAt({ createdAt, game }: GetMinedAtArgs): {
   time: number;
-  boostsUsed: BoostName[];
+  baseDurationMs: number;
+  boostsUsed: { name: BoostName; value: string }[];
 } {
-  const { boostedTime, boostsUsed } = getBoostedTime({ game });
+  const { recoveryTimeMs, boostsUsed } = getIronRecoveryTimeForDisplay({
+    game,
+  });
 
-  return { time: createdAt - boostedTime, boostsUsed };
+  return { time: createdAt, baseDurationMs: recoveryTimeMs, boostsUsed };
 }
 
 /**
@@ -120,59 +110,84 @@ export function getIronDropAmount({
   game,
   rock,
   createdAt,
-  criticalDropGenerator = () => false,
+  farmId,
+  counter,
+  itemId,
 }: {
   game: GameState;
   rock: Rock;
   createdAt: number;
-  criticalDropGenerator?: (name: CriticalHitName) => boolean;
-}): { amount: Decimal; aoe: AOE; boostsUsed: BoostName[] } {
+  farmId: number;
+  counter: number;
+  itemId: number;
+}): {
+  amount: Decimal;
+  aoe: AOE;
+  boostsUsed: { name: BoostName; value: string }[];
+} {
   const { aoe } = game;
   const updatedAoe = cloneDeep(aoe);
 
+  const getPrngChance = (chance: number, criticalHitName: CriticalHitName) =>
+    prngChance({
+      farmId,
+      itemId,
+      counter,
+      chance,
+      criticalHitName,
+    });
+
   let amount = 1;
-  const boostsUsed: BoostName[] = [];
+  const boostsUsed: { name: BoostName; value: string }[] = [];
 
   if (isCollectibleBuilt({ name: "Rocky the Mole", game })) {
     amount += 0.25;
-    boostsUsed.push("Rocky the Mole");
+    boostsUsed.push({ name: "Rocky the Mole", value: "+0.25" });
   }
 
   if (isCollectibleBuilt({ name: "Radiant Ray", game })) {
     amount += 0.1;
-    boostsUsed.push("Radiant Ray");
+    boostsUsed.push({ name: "Radiant Ray", value: "+0.1" });
   }
 
   if (isCollectibleBuilt({ name: "Iron Idol", game })) {
     amount += 1;
-    boostsUsed.push("Iron Idol");
+    boostsUsed.push({ name: "Iron Idol", value: "+1" });
   }
 
   if (isCollectibleBuilt({ name: "Iron Beetle", game })) {
     amount += 0.1;
-    boostsUsed.push("Iron Beetle");
+    boostsUsed.push({ name: "Iron Beetle", value: "+0.1" });
   }
 
-  if (game.bumpkin.skills["Iron Bumpkin"]) {
-    amount += 0.1;
-    boostsUsed.push("Iron Bumpkin");
+  const ironBumpkinLevel = getSkillLevel(game.bumpkin.skills, "Iron Bumpkin");
+  if (ironBumpkinLevel) {
+    const v = SKILL_RANKS["Iron Bumpkin"].ranks[ironBumpkinLevel - 1];
+    amount += v;
+    boostsUsed.push({ name: "Iron Bumpkin", value: `+${v}` });
   }
 
-  if (game.bumpkin.skills["Rocky Favor"]) {
-    amount -= 0.5;
-    boostsUsed.push("Rocky Favor");
+  // Rocky Favor: debuff to Iron yield (buff to Stone applied in stoneMine)
+  const rockyFavorLevel = getSkillLevel(game.bumpkin.skills, "Rocky Favor");
+  if (rockyFavorLevel) {
+    const v = SKILL_RANKS["Rocky Favor"].debuff[rockyFavorLevel - 1];
+    amount -= v;
+    boostsUsed.push({ name: "Rocky Favor", value: `-${v}` });
   }
 
-  if (game.bumpkin.skills["Ferrous Favor"]) {
+  // Ferrous Favor: buff to Iron yield (debuff to Stone applied in stoneMine)
+  const ferrousFavorLevel = getSkillLevel(game.bumpkin.skills, "Ferrous Favor");
+  if (ferrousFavorLevel) {
+    const v = SKILL_RANKS["Ferrous Favor"].buff[ferrousFavorLevel - 1];
+    amount += v;
+    boostsUsed.push({ name: "Ferrous Favor", value: `+${v}` });
+  }
+
+  if (getPrngChance(20, "Native")) {
     amount += 1;
-    boostsUsed.push("Ferrous Favor");
+    boostsUsed.push({ name: "Native", value: "+1" });
   }
 
-  if (criticalDropGenerator("Native")) {
-    amount += 1;
-  }
-
-  // If within Emerald Turtle AOE: +0.5
   if (
     isCollectibleOnFarm({ name: "Emerald Turtle", game }) &&
     rock &&
@@ -206,15 +221,14 @@ export function getIronDropAmount({
         updatedAoe,
         "Emerald Turtle",
         { dx, dy },
-        IRON_RECOVERY_TIME * 1000 - (rock?.stone?.boostedTime ?? 0),
-        createdAt,
+        getRockCycleStartedAt(rock),
       );
 
       if (canUseAoe) {
         setAOELastUsed(updatedAoe, "Emerald Turtle", { dx, dy }, createdAt);
         amount += 0.5;
       }
-      boostsUsed.push("Emerald Turtle");
+      boostsUsed.push({ name: "Emerald Turtle", value: "+0.5" });
     }
   }
 
@@ -228,15 +242,20 @@ export function getIronDropAmount({
     })
   ) {
     amount += 0.25;
-    boostsUsed.push(FACTION_ITEMS[factionName].secondaryTool);
+    boostsUsed.push({
+      name: FACTION_ITEMS[factionName].secondaryTool,
+      value: "+0.25",
+    });
   }
 
   const { yieldBoost, budUsed } = getBudYieldBoosts(game.buds ?? {}, "Iron");
   amount += yieldBoost;
-  if (budUsed) boostsUsed.push(budUsed);
+  if (budUsed)
+    boostsUsed.push({ name: budUsed, value: `+${yieldBoost.toString()}` });
 
-  if (game.island.type === "volcano") {
+  if (hasRequiredIslandExpansion(game.island.type, "volcano")) {
     amount += 0.1;
+    boostsUsed.push({ name: "Volcano Bonus", value: "+0.1" });
   }
 
   const multiplier = rock.multiplier ?? 1;
@@ -244,10 +263,12 @@ export function getIronDropAmount({
 
   if (rock.tier === 2) {
     amount += 0.5;
+    boostsUsed.push({ name: "Tier 2 Bonus", value: "+0.5" });
   }
 
   if (rock.tier === 3) {
     amount += 2.5;
+    boostsUsed.push({ name: "Tier 3 Bonus", value: "+2.5" });
   }
 
   return {
@@ -260,35 +281,42 @@ export function getIronDropAmount({
 export function mineIron({
   state,
   action,
-  createdAt = Date.now(),
+  createdAt,
+  farmId,
 }: Options): GameState {
   return produce(state, (stateCopy) => {
     const { iron, bumpkin } = stateCopy;
 
     if (!bumpkin) {
-      throw new Error(MINE_ERRORS.NO_BUMPKIN);
+      throw new Error("You do not have a Bumpkin");
     }
 
     const ironRock = iron[action.index];
 
     if (!ironRock) {
-      throw new Error(MINE_ERRORS.NO_IRON);
+      throw new Error("No iron");
     }
 
     if (ironRock.x === undefined && ironRock.y === undefined) {
       throw new Error("Iron rock is not placed");
     }
 
-    if (!canMine(ironRock, ironRock.name ?? "Iron Rock", createdAt)) {
-      throw new Error(MINE_ERRORS.STILL_RECOVERING);
+    if (
+      !canMine(ironRock, ironRock.name ?? "Iron Rock", stateCopy, createdAt)
+    ) {
+      throw new Error("Iron is still recovering");
     }
 
     const toolAmount = stateCopy.inventory["Stone Pickaxe"] || new Decimal(0);
     const requiredToolAmount = ironRock.multiplier ?? 1;
 
     if (toolAmount.lessThan(requiredToolAmount)) {
-      throw new Error(MINE_ERRORS.NO_PICKAXES);
+      throw new Error("No pickaxes left");
     }
+
+    const ironName: RockName = ironRock.name ?? "Iron Rock";
+    const counter = stateCopy.farmActivity[`${ironName} Mined`] ?? 0;
+    const itemId = KNOWN_IDS[ironName];
 
     const {
       amount: ironMined,
@@ -304,26 +332,34 @@ export function mineIron({
           game: stateCopy,
           rock: ironRock,
           createdAt,
-          criticalDropGenerator: (name) =>
-            !!(ironRock.stone.criticalHit?.[name] ?? 0),
+          farmId,
+          counter,
+          itemId,
         });
 
     stateCopy.aoe = aoe;
 
     const amountInInventory = stateCopy.inventory.Iron || new Decimal(0);
 
-    const { time, boostsUsed: minedAtBoostsUsed } = getMinedAt({
+    const {
+      time,
+      baseDurationMs,
+      boostsUsed: minedAtBoostsUsed,
+    } = getMinedAt({
       createdAt,
       game: stateCopy,
     });
-    const { boostedTime, boostsUsed: boostedTimeBoostsUsed } = getBoostedTime({
-      game: stateCopy,
-    });
 
-    ironRock.stone = {
-      minedAt: time,
-      boostedTime: boostedTime,
-    };
+    const { boostsUsed: boostedTimeBoostsUsed } = getIronRecoveryTimeForDisplay(
+      { game: stateCopy },
+    );
+
+    ironRock.stone = { minedAt: time, cycleStartedAt: createdAt };
+    // Speed-rate model: real minedAt + permanent-only baseDurationMs. Temporary
+    // boosts are derived live from windows, so there's no baked discount; keep
+    // boostedTime at 0.
+    ironRock.stone.baseDurationMs = baseDurationMs;
+    ironRock.stone.boostedTime = 0;
 
     stateCopy.farmActivity = trackFarmActivity(
       "Iron Mined",
@@ -332,7 +368,7 @@ export function mineIron({
     );
 
     stateCopy.farmActivity = trackFarmActivity(
-      `${ironRock.name ?? "Iron Rock"} Mined`,
+      `${ironName} Mined`,
       stateCopy.farmActivity,
     );
 
@@ -349,6 +385,7 @@ export function mineIron({
       createdAt,
     });
     delete ironRock.stone.amount;
+    delete ironRock.stone.criticalHit;
 
     return stateCopy;
   });

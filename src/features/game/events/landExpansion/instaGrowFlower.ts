@@ -1,9 +1,9 @@
-import { GameState } from "../../types/game";
+import type { GameState } from "../../types/game";
 import { produce } from "immer";
-import { FLOWERS, FLOWER_SEEDS } from "../../types/flowers";
 import Decimal from "decimal.js-light";
 import { translate } from "lib/i18n/translate";
 import { updateBeehives } from "features/game/lib/updateBeehives";
+import { getFlowerReadyAt } from "features/game/lib/flowerBedReadiness";
 
 export type InstaGrowFlowerAction = {
   type: "flower.instaGrown";
@@ -41,9 +41,9 @@ export function instaGrowFlower({
 
     if (!flower) throw new Error(translate("harvestflower.noFlower"));
 
-    const growTime =
-      FLOWER_SEEDS[FLOWERS[flower.name].seed].plantSeconds * 1000;
-    const timeLeft = flower.plantedAt + growTime - createdAt;
+    // Windowed flowers derive readyAt live from their boost windows; legacy flowers
+    // fall back to plantedAt + base grow time (getFlowerReadyAt handles both).
+    const timeLeft = getFlowerReadyAt(flower, stateCopy) - createdAt;
     const timeLeftSeconds = timeLeft / 1000;
 
     if (timeLeft <= 0) {
@@ -59,7 +59,12 @@ export function instaGrowFlower({
 
     stateCopy.inventory.Obsidian = playerObsidian.sub(obsidianCost);
 
-    flower.plantedAt = createdAt - growTime;
+    // Zero the remaining work AND re-anchor the start to now so computeReadyAt
+    // resolves to `createdAt` (ready now), not the original (past) plantedAt, so
+    // updateBeehives credits honey accrued up to the insta-grow instead of
+    // clamping it to a past readyAt.
+    flower.baseDurationMs = 0;
+    flower.plantedAt = createdAt;
 
     stateCopy.beehives = updateBeehives({ game: stateCopy, createdAt });
   });

@@ -2,10 +2,10 @@ import React, { useContext } from "react";
 import { useSelector } from "@xstate/react";
 import { Context } from "features/game/GameProvider";
 
-import { MachineState } from "features/game/lib/gameMachine";
-import { GameState } from "features/game/types/game";
+import type { MachineState } from "features/game/lib/gameMachine";
+import type { GameState } from "features/game/types/game";
 import lightning from "assets/icons/lightning.png";
-import { getKeys } from "features/game/types/decorations";
+import { getKeys } from "lib/object";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { getKingdomChoreBoost } from "features/game/events/landExpansion/completeKingdomChore";
 import { getKingdomPetBoost } from "features/game/events/landExpansion/feedFactionPet";
@@ -52,7 +52,12 @@ export const BoostInfoPanel: React.FC<Props> = ({
   const hasBoosts = getKeys(boosts).length > 0;
 
   return (
-    <AnimatedPanel show={show} className="top-8 -left-[80%]" onClick={onClick}>
+    <AnimatedPanel
+      show={show}
+      className="top-2 right-0 sm:right-auto sm:-left-[60%]"
+      onClick={onClick}
+      onBackdropClick={onClick}
+    >
       <div className="flex flex-col mb-1">
         <span className="text-xs mb-2 ml-0.5 font-bold whitespace-nowrap">{`${baseAmount} ${baseAmount === 1 ? "Mark" : "Marks"}`}</span>
         {hasBoosts ? (

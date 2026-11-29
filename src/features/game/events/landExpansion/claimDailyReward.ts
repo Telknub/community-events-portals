@@ -1,18 +1,28 @@
 import Decimal from "decimal.js-light";
-import {
+import type {
   DailyRewards,
   GameState,
   InventoryItemName,
 } from "features/game/types/game";
 import {
-  DailyRewardDefinition,
+  type DailyRewardDefinition,
   getRewardsForStreak,
 } from "features/game/types/dailyRewards";
 import { produce } from "immer";
-import { getBumpkinLevel } from "features/game/lib/level";
+import {
+  getAscensionLevel,
+  getTotalBumpkinLevel,
+  meetsLevelRequirement,
+} from "features/game/lib/level";
+import {
+  hasVipAccess,
+  getVipDailyBonusItem,
+} from "features/game/lib/vipAccess";
 import { trackFarmActivity } from "features/game/types/farmActivity";
+
 import { applyBuff } from "features/game/types/buffs";
 import { updateBoostUsed } from "features/game/types/updateBoostUsed";
+import { getChapterTicket } from "features/game/types/chapters";
 
 export type ClaimDailyRewardAction = {
   type: "dailyReward.claimed";
@@ -26,15 +36,22 @@ type Options = {
 
 export function isDailyRewardReady({
   bumpkinExperience,
+  ascensionLevel,
   dailyRewards,
   now = Date.now(),
 }: {
   bumpkinExperience: number;
+  ascensionLevel: number;
   dailyRewards?: DailyRewards;
   now?: number;
 }): boolean {
   // Do not give them daily reward until level 3
-  if (getBumpkinLevel(bumpkinExperience) < 3) {
+  if (
+    !meetsLevelRequirement(
+      getAscensionLevel({ experience: bumpkinExperience, ascensionLevel }),
+      { ascension: 0, level: 3 },
+    )
+  ) {
     return false;
   }
 
@@ -90,7 +107,7 @@ export function getDailyRewardStreak({
 
 export function claimDailyReward({
   state,
-  action,
+  action: _action, // Not used
   createdAt = Date.now(),
 }: Options): GameState {
   return produce(state, (game) => {
@@ -102,6 +119,7 @@ export function claimDailyReward({
       !isDailyRewardReady({
         dailyRewards: game.dailyRewards,
         bumpkinExperience: game.bumpkin?.experience ?? 0,
+        ascensionLevel: game.island.ascensionLevel ?? 0,
         now: createdAt,
       })
     ) {
@@ -120,9 +138,37 @@ export function claimDailyReward({
       game,
       streak: currentStreak,
       currentDate,
+      now: createdAt,
     });
 
-    rewards.forEach((reward) => applyReward(game, reward));
+    rewards.forEach((reward) => applyReward(game, reward, createdAt));
+
+    // VIP bonus daily reward (1 consumable based on level)
+    if (hasVipAccess({ game, now: createdAt })) {
+      // VIP bonus item is keyed to the historical 1..200 scale, so use the monotonic
+      // total level (ascension-aware), not the 1..50 within-ascension level.
+      const level = getTotalBumpkinLevel({
+        experience: game.bumpkin.experience ?? 0,
+        ascensionLevel: game.island.ascensionLevel ?? 0,
+      });
+      const vipBonusItem = getVipDailyBonusItem(level);
+      if (vipBonusItem) {
+        applyReward(
+          game,
+          {
+            id: "default-reward",
+            label: "VIP Bonus",
+            items: { [vipBonusItem]: 1 },
+          },
+          createdAt,
+        );
+        game.farmActivity = trackFarmActivity(
+          "VIP Gift Claimed",
+          game.farmActivity,
+        );
+      }
+    }
+
     const newStreak = currentStreak + 1;
 
     game.dailyRewards!.streaks = newStreak;
@@ -145,7 +191,12 @@ export function claimDailyReward({
   });
 }
 
-function applyReward(game: GameState, reward: DailyRewardDefinition) {
+function applyReward(
+  game: GameState,
+  reward: DailyRewardDefinition,
+  now: number,
+) {
+  const ticket = getChapterTicket(now);
   if (reward.items) {
     Object.entries(reward.items).forEach(([itemName, amount]) => {
       if (!amount) return;
@@ -153,6 +204,14 @@ function applyReward(game: GameState, reward: DailyRewardDefinition) {
       const name = itemName as InventoryItemName;
       const previous = game.inventory[name] ?? new Decimal(0);
       game.inventory[name] = previous.add(new Decimal(amount));
+
+      if (name === ticket) {
+        game.farmActivity = trackFarmActivity(
+          `${ticket} Collected`,
+          game.farmActivity,
+          new Decimal(amount),
+        );
+      }
     });
   }
 
@@ -169,7 +228,7 @@ function applyReward(game: GameState, reward: DailyRewardDefinition) {
   }
 
   if (reward.buff) {
-    const buffedGame = applyBuff({ buff: reward.buff, game });
+    const buffedGame = applyBuff({ buff: reward.buff, game, now });
     Object.assign(game, buffedGame);
   }
 }

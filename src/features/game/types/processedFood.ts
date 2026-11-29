@@ -1,20 +1,27 @@
-export type ProcessedFood = "Fish Flake" | "Fish Stick" | "Fish Oil";
+export type ProcessedResource =
+  | "Fish Flake"
+  | "Fish Stick"
+  | "Fish Oil"
+  | "Crab Stick";
 
-export type ProcessedFoodDetails = {
+export type ProcessedResourceDetails = {
   description: string;
 };
 
-export const PROCESSED_FOODS: Record<ProcessedFood, ProcessedFoodDetails> = {
+export const PROCESSED_RESOURCES: Record<
+  ProcessedResource,
+  ProcessedResourceDetails
+> = {
   "Fish Flake": {
-    description:
-      "A processed fish ingredient with many benefits but the most important is guaranteeing catches.",
+    description: "A processed fish ingredient - guaranteed catch.",
   },
   "Fish Stick": {
-    description:
-      "A sturdy processed fish ingredient with many benefits but the most important is guaranteeing catches.",
+    description: "A sturdy processed fish ingredient - guaranteed catch.",
   },
   "Fish Oil": {
-    description:
-      "A refined fish ingredient with many benefits but the most important is guaranteeing catches.",
+    description: "A refined fish ingredient - guaranteed catch.",
+  },
+  "Crab Stick": {
+    description: "A crab-based processed ingredient - guaranteed catch.",
   },
 };

@@ -9,8 +9,8 @@ import { OuterPanel } from "components/ui/Panel";
 import { Box } from "components/ui/Box";
 import { ITEM_DETAILS } from "features/game/types/images";
 import { SquareIcon } from "components/ui/SquareIcon";
-import { getObjectEntries } from "features/game/expansion/lib/utils";
-import { Inventory } from "features/game/types/game";
+import { getObjectEntries } from "lib/object";
+import type { Inventory } from "features/game/types/game";
 
 interface Props {
   onBack: () => void;
@@ -31,7 +31,13 @@ export const LegacyBadges: React.FC<Props> = ({
   const { buff } = legacySkillDetails;
   return (
     <CloseButtonPanel
-      tabs={[{ icon: SUNNYSIDE.badges.seedSpecialist, name: "Legacy Badges" }]}
+      tabs={[
+        {
+          id: "legacyBadges",
+          icon: SUNNYSIDE.badges.seedSpecialist,
+          name: "Legacy Badges",
+        },
+      ]}
       container={OuterPanel}
       onClose={onClose}
     >

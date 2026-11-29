@@ -9,9 +9,10 @@ import {
 } from "features/game/types/pets";
 import { PetModal } from "features/island/pets/PetModal";
 import { PetSprite } from "features/island/pets/PetSprite";
+import { isPetHungry } from "features/island/pets/lib/petShared";
 import { useContext, useState } from "react";
 import { Context } from "features/game/GameProvider";
-import { MachineState } from "features/game/lib/gameMachine";
+import type { MachineState } from "features/game/lib/gameMachine";
 import { Transition } from "@headlessui/react";
 import { PIXEL_SCALE } from "features/game/lib/constants";
 import { useNow } from "lib/utils/hooks/useNow";
@@ -20,7 +21,7 @@ const _petNFTData = (id: string) => (state: MachineState) => {
   return state.context.state.pets?.nfts?.[Number(id)];
 };
 
-const _isTypeFed = (id: string) => (state: MachineState) => {
+const _isTypeFed = (id: string, now: number) => (state: MachineState) => {
   const petData = state.context.state.pets?.nfts?.[Number(id)];
   if (!petData) return false;
   if (!petData.traits) return false;
@@ -29,7 +30,7 @@ const _isTypeFed = (id: string) => (state: MachineState) => {
     nftPets: state.context.state.pets?.nfts ?? {},
     petType: petData.traits.type,
     id: Number(id),
-    now: Date.now(),
+    now,
   });
 
   return isTypeFed;
@@ -45,7 +46,7 @@ export const LandPetNFT: React.FC<{ id: string }> = ({ id }) => {
 
   const isNeglected = isPetNeglected(petNFTData, now);
   const isNapping = isPetNapping(petNFTData, now);
-  const isTypeFed = useSelector(gameService, _isTypeFed(id));
+  const isTypeFed = useSelector(gameService, _isTypeFed(id, now));
 
   const isRevealed = isPetNFTRevealed(Number(id), now);
 
@@ -85,8 +86,10 @@ export const LandPetNFT: React.FC<{ id: string }> = ({ id }) => {
         isNeglected={isNeglected}
         isNapping={isNapping}
         isTypeFed={isTypeFed}
+        isHungry={isPetHungry(petNFTData, now)}
         clickable
         onClick={handlePetClick}
+        flipped={petNFTData.flipped}
       />
       <Transition
         appear={true}

@@ -5,26 +5,26 @@ import { SUNNYSIDE } from "assets/sunnyside";
 import { ButtonPanel, InnerPanel, OuterPanel } from "./Panel";
 import { PIXEL_SCALE } from "features/game/lib/constants";
 import { NPC_WEARABLES } from "lib/npcs";
-import { Label, LabelType } from "./Label";
+import { Label, type LabelType } from "./Label";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { NPCIcon } from "features/island/bumpkin/components/NPC";
 import { Context } from "features/game/GameProvider";
 import { useSelector } from "@xstate/react";
 import { getStreaks } from "features/world/ui/beach/Digby";
-import { GameState } from "features/game/types/game";
+import type { GameState } from "features/game/types/game";
 import { ITEM_DETAILS } from "features/game/types/images";
 import { NoticeboardItems } from "features/world/ui/kingdom/KingdomNoticeboard";
 import { isMinigameComplete } from "features/game/events/minigames/claimMinigamePrize";
 import { PORTAL_OPTIONS } from "features/world/ui/portals/PortalChooser";
-import { BUD_ORDER, getDailyBudBoxType } from "features/world/ui/chests/BudBox";
+import { BUD_ORDER, getDailyBudBoxType } from "features/game/lib/budBox";
 import {
   getDayOfYear,
   secondsTillReset,
   secondsToString,
 } from "lib/utils/time";
-import { getEntries, getKeys } from "features/game/types/craftables";
-import { Bud } from "features/game/types/buds";
-import { MinigameName } from "features/game/types/minigames";
+import { getKeys, getObjectEntries } from "lib/object";
+import type { Bud } from "features/game/types/buds";
+import type { MinigameName } from "features/game/types/minigames";
 import { ModalOverlay } from "./ModalOverlay";
 import swords from "assets/icons/factions.webp";
 import gift from "assets/icons/gift.png";
@@ -36,44 +36,92 @@ import {
   CHAPTER_ARTEFACT,
 } from "features/game/types/desert";
 import { getCurrentChapter } from "features/game/types/chapters";
-import { hasClaimedPetalPrize } from "features/game/events/landExpansion/claimPetalPrize";
-import { getBumpkinLevel } from "features/game/lib/level";
+import { getFloatingIslandGameClaimsToday } from "features/game/events/landExpansion/claimFloatingIslandPrize";
+import {
+  getLoveIslandCentrePuzzle,
+  getLoveIslandDailyGame,
+  type LoveIslandCentrePuzzle,
+  type LoveIslandDailyGame,
+} from "features/world/lib/loveIsland";
+import type { FloatingIslandGameName } from "features/game/types/floatingIsland";
+import {
+  getAscensionDisplayText,
+  getAscensionLevel,
+  meetsLevelRequirement,
+  type AscensionLevel,
+  type LevelRequirement,
+} from "features/game/lib/level";
 import { useNavigate } from "react-router";
 import { ChestRewardsList } from "./ChestRewardsList";
 import { translate } from "lib/i18n/translate";
 import { useNow } from "lib/utils/hooks/useNow";
 
-const loveIslandBoxStatus = (state: GameState) => {
+const CENTRE_PUZZLE_GAME: Partial<
+  Record<LoveIslandCentrePuzzle, FloatingIslandGameName>
+> = {
+  push: "love_push",
+  buttons: "love_buttons",
+};
+
+const DAILY_GAME: Record<LoveIslandDailyGame, FloatingIslandGameName> = {
+  boulder: "love_boulder",
+  kraken: "love_kraken",
+};
+
+const LOVE_ISLAND_GAME_NAME_KEYS = {
+  love_push: "lovePush.guide.title",
+  love_buttons: "loveButtons.guide.title",
+  love_boulder: "loveBoulder.title",
+  love_kraken: "loveKraken.title",
+} as const;
+
+const loveIslandBoxStatus = (state: GameState, now = Date.now()) => {
   const schedule = state.floatingIsland.schedule;
   const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
 
-  const isOpen = schedule.some((schedule) => {
-    const now = new Date();
-    const start = new Date(schedule.startAt);
-    const end = new Date(schedule.endAt);
+  const isOpen = schedule.some((s) => {
+    const start = new Date(s.startAt).getTime();
+    const end = new Date(s.endAt).getTime();
     return now >= start && now <= end;
   });
 
-  const nextScheduleTime = schedule.reduce((closestTime, schedule) => {
-    const now = new Date();
-    const start = new Date(schedule.startAt);
-
-    // If schedule hasn't started yet, compare its start time
+  const nextScheduleTime = schedule.reduce((closestTime, s) => {
+    const start = new Date(s.startAt).getTime();
     if (now < start) {
-      return closestTime === 0
-        ? start.getTime()
-        : Math.min(closestTime, start.getTime());
+      return closestTime === 0 ? start : Math.min(closestTime, start);
     }
 
     return closestTime;
   }, 0);
 
-  const hasClaimed = hasClaimedPetalPrize({
-    state,
-    createdAt: Date.now(),
+  const centreGame = CENTRE_PUZZLE_GAME[getLoveIslandCentrePuzzle(now)];
+  const todaysGames: FloatingIslandGameName[] = [
+    ...(centreGame ? [centreGame] : []),
+    DAILY_GAME[getLoveIslandDailyGame(now)],
+  ];
+
+  const games = todaysGames.map((game) => {
+    const claims = getFloatingIslandGameClaimsToday({
+      state,
+      game,
+      createdAt: Date.now(),
+    });
+    return { game, hasClaimed: claims.length > 0 };
   });
 
-  return { schedule, timeZone, isOpen, nextScheduleTime, hasClaimed };
+  const totalCount = games.length;
+  const claimedCount = games.filter((g) => g.hasClaimed).length;
+
+  return {
+    schedule,
+    timeZone,
+    isOpen,
+    nextScheduleTime,
+    games,
+    claimedCount,
+    totalCount,
+    hasClaimed: claimedCount === totalCount,
+  };
 };
 
 const budBoxStatus = (state: GameState) => {
@@ -169,19 +217,20 @@ const minigamesStatus = (minigames: GameState["minigames"]) => {
 
 export const checklistCount = (
   state: GameState,
-  bumpkinLevel: number,
+  ascension: AscensionLevel,
   now: number,
 ) => {
   // Plaza Tasks
-  const hasNotClaimedLoveBox = !loveIslandBoxStatus(state).hasClaimed;
+  const { claimedCount, totalCount } = loveIslandBoxStatus(state, now);
+  const loveBoxesLeft = totalCount - claimedCount;
 
   const { hasBud, playerBudTypes, todayBud, hasOpened } = budBoxStatus(state);
   const hasNotClaimedBudBox =
     hasBud && playerBudTypes.includes(todayBud) && !hasOpened;
 
   const completedPlazaTasksCount = () => {
-    if (bumpkinLevel >= 2) {
-      return (hasNotClaimedLoveBox ? 1 : 0) + (hasNotClaimedBudBox ? 1 : 0);
+    if (meetsLevelRequirement(ascension, { ascension: 0, level: 2 })) {
+      return loveBoxesLeft + (hasNotClaimedBudBox ? 1 : 0);
     }
     return 0;
   };
@@ -194,7 +243,7 @@ export const checklistCount = (
   const hasNotClaimedPirateBox = hasPiratePotion && !hasOpenedPirateChest;
 
   const completedBeachTasksCount = () => {
-    if (bumpkinLevel >= 4) {
+    if (meetsLevelRequirement(ascension, { ascension: 0, level: 4 })) {
       return (hasNotClaimedDigbyBox ? 1 : 0) + (hasNotClaimedPirateBox ? 1 : 0);
     }
     return 0;
@@ -205,7 +254,7 @@ export const checklistCount = (
     state.minigames,
   );
   const completedKingdomTasksCount = () => {
-    if (bumpkinLevel >= 7) {
+    if (meetsLevelRequirement(ascension, { ascension: 0, level: 7 })) {
       return completedMinigames !== allMinigamesCount
         ? allMinigamesCount - completedMinigames
         : 0;
@@ -225,7 +274,10 @@ export const Checklist: React.FC = () => {
   const { gameService } = useContext(Context);
   const state = useSelector(gameService, (state) => state.context.state);
 
-  const bumpkinLevel = getBumpkinLevel(state.bumpkin?.experience ?? 0);
+  const ascension = getAscensionLevel({
+    experience: state.bumpkin.experience ?? 0,
+    ascensionLevel: state.island.ascensionLevel ?? 0,
+  });
 
   return (
     <>
@@ -262,14 +314,14 @@ export const Checklist: React.FC = () => {
           <div className="p-0.5 sm:p-1">
             <Heading
               location={t("checkList.plaza")}
-              bumpkinLevel={bumpkinLevel}
-              requiredLevel={2}
+              ascension={ascension}
+              requiredLevel={{ ascension: 0, level: 2 }}
               locationPath="/world/plaza"
             />
             {/* Love Island Box */}
-            <LoveIslandBox bumpkinLevel={bumpkinLevel} />
+            <LoveIslandBox ascension={ascension} />
             {/* Bud Box */}
-            <BudBoxContent bumpkinLevel={bumpkinLevel} />
+            <BudBoxContent ascension={ascension} />
           </div>
         </InnerPanel>
 
@@ -278,14 +330,14 @@ export const Checklist: React.FC = () => {
           <div className="p-0.5 sm:p-1">
             <Heading
               location={t("checkList.beach")}
-              bumpkinLevel={bumpkinLevel}
-              requiredLevel={4}
+              ascension={ascension}
+              requiredLevel={{ ascension: 0, level: 4 }}
               locationPath="/world/beach"
             />
             {/* Digging Streak */}
-            <DiggingStreakContent bumpkinLevel={bumpkinLevel} />
+            <DiggingStreakContent ascension={ascension} />
             {/* Pirate Chest */}
-            <PirateChestContent bumpkinLevel={bumpkinLevel} />
+            <PirateChestContent ascension={ascension} />
           </div>
         </InnerPanel>
 
@@ -294,12 +346,12 @@ export const Checklist: React.FC = () => {
           <div className="p-0.5 sm:p-1">
             <Heading
               location={t("checkList.kingdom")}
-              bumpkinLevel={bumpkinLevel}
-              requiredLevel={7}
+              ascension={ascension}
+              requiredLevel={{ ascension: 0, level: 7 }}
               locationPath="/world/kingdom"
             />
             {/* Mini Games */}
-            <MiniGamesContent bumpkinLevel={bumpkinLevel} />
+            <MiniGamesContent ascension={ascension} />
           </div>
         </InnerPanel>
       </div>
@@ -307,16 +359,24 @@ export const Checklist: React.FC = () => {
   );
 };
 
-const LoveIslandBox: React.FC<{ bumpkinLevel: number }> = ({
-  bumpkinLevel,
+const LoveIslandBox: React.FC<{ ascension: AscensionLevel }> = ({
+  ascension,
 }) => {
   const { t } = useAppTranslation();
   const { gameService } = useContext(Context);
   const state = useSelector(gameService, (state) => state.context.state);
   const now = useNow();
 
-  const { schedule, timeZone, isOpen, nextScheduleTime, hasClaimed } =
-    loveIslandBoxStatus(state);
+  const {
+    schedule,
+    timeZone,
+    isOpen,
+    nextScheduleTime,
+    games,
+    claimedCount,
+    totalCount,
+    hasClaimed,
+  } = loveIslandBoxStatus(state, now);
 
   const [nextFlightTime, setNextFlightTime] = useState(
     (nextScheduleTime - now) / 1000,
@@ -329,7 +389,7 @@ const LoveIslandBox: React.FC<{ bumpkinLevel: number }> = ({
     return () => clearInterval(interval);
   }, [nextScheduleTime]);
 
-  const labelText = `${hasClaimed ? "" : "0/1"} ${t("completed")}`;
+  const labelText = `${claimedCount}/${totalCount} ${t("completed")}`;
   const flightTimeText = `${
     isOpen
       ? t("checkList.loveIsland.flyNow")
@@ -342,7 +402,7 @@ const LoveIslandBox: React.FC<{ bumpkinLevel: number }> = ({
 
   return (
     <RowContent
-      isLocked={bumpkinLevel < 2}
+      isLocked={!meetsLevelRequirement(ascension, { ascension: 0, level: 2 })}
       title={t("checkList.loveIsland.title")}
       titleIcon={heart_air_balloon}
       labelType={hasClaimed ? "success" : "warning"}
@@ -369,6 +429,40 @@ const LoveIslandBox: React.FC<{ bumpkinLevel: number }> = ({
           <p className="text-xs p-1 pb-2">
             {t("checkList.loveIsland.description")}
           </p>
+
+          {/* Today's games */}
+          <div className="flex flex-col gap-1 pb-2">
+            {games.map(({ game, hasClaimed: gameClaimed }) => {
+              const nameKey =
+                LOVE_ISLAND_GAME_NAME_KEYS[
+                  game as keyof typeof LOVE_ISLAND_GAME_NAME_KEYS
+                ];
+
+              return (
+                <OuterPanel
+                  key={game}
+                  className="flex justify-between items-center"
+                >
+                  <Label type="default">
+                    <p className="text-xxs sm:text-xs">
+                      {nameKey ? t(nameKey) : game}
+                    </p>
+                  </Label>
+                  <Label
+                    type={gameClaimed ? "success" : "warning"}
+                    secondaryIcon={
+                      gameClaimed ? SUNNYSIDE.icons.confirm : undefined
+                    }
+                  >
+                    <p className="text-xxs sm:text-xs">
+                      {gameClaimed ? t("completed") : `0/1 ${t("completed")}`}
+                    </p>
+                  </Label>
+                </OuterPanel>
+              );
+            })}
+          </div>
+
           <OuterPanel>
             <div className="py-0.5">
               <div className="flex justify-between mr-1">
@@ -421,8 +515,8 @@ const LoveIslandBox: React.FC<{ bumpkinLevel: number }> = ({
   );
 };
 
-const BudBoxContent: React.FC<{ bumpkinLevel: number }> = ({
-  bumpkinLevel,
+const BudBoxContent: React.FC<{ ascension: AscensionLevel }> = ({
+  ascension,
 }) => {
   const { t } = useAppTranslation();
   const { gameService } = useContext(Context);
@@ -441,7 +535,9 @@ const BudBoxContent: React.FC<{ bumpkinLevel: number }> = ({
 
   return (
     <RowContent
-      isLocked={bumpkinLevel < 2 || !hasBud}
+      isLocked={
+        !meetsLevelRequirement(ascension, { ascension: 0, level: 2 }) || !hasBud
+      }
       title={t("checkList.budBox.title")}
       titleIcon={gift}
       labelType={
@@ -519,8 +615,8 @@ const BudBoxContent: React.FC<{ bumpkinLevel: number }> = ({
   );
 };
 
-const DiggingStreakContent: React.FC<{ bumpkinLevel: number }> = ({
-  bumpkinLevel,
+const DiggingStreakContent: React.FC<{ ascension: AscensionLevel }> = ({
+  ascension,
 }) => {
   const { t } = useAppTranslation();
   const { gameService } = useContext(Context);
@@ -531,7 +627,7 @@ const DiggingStreakContent: React.FC<{ bumpkinLevel: number }> = ({
     digbyStreakStatus(state, now);
   return (
     <RowContent
-      isLocked={bumpkinLevel < 4}
+      isLocked={!meetsLevelRequirement(ascension, { ascension: 0, level: 4 })}
       title={t("checkList.diggingStreak.title")}
       titleIcon={ITEM_DETAILS["Sand Shovel"].image}
       labelType={hasClaimedDigbyReward ? "success" : "warning"}
@@ -589,8 +685,8 @@ const DiggingStreakContent: React.FC<{ bumpkinLevel: number }> = ({
   );
 };
 
-const PirateChestContent: React.FC<{ bumpkinLevel: number }> = ({
-  bumpkinLevel,
+const PirateChestContent: React.FC<{ ascension: AscensionLevel }> = ({
+  ascension,
 }) => {
   const { t } = useAppTranslation();
   const { gameService } = useContext(Context);
@@ -600,7 +696,10 @@ const PirateChestContent: React.FC<{ bumpkinLevel: number }> = ({
   return (
     <div className="mt-1">
       <RowContent
-        isLocked={bumpkinLevel < 4 || !hasPiratePotion}
+        isLocked={
+          !meetsLevelRequirement(ascension, { ascension: 0, level: 4 }) ||
+          !hasPiratePotion
+        }
         title={t("checkList.pirateChest.title")}
         titleIcon={pirate_chest}
         labelType={hasOpenedPirateChest ? "success" : "warning"}
@@ -644,8 +743,8 @@ const PirateChestContent: React.FC<{ bumpkinLevel: number }> = ({
   );
 };
 
-const MiniGamesContent: React.FC<{ bumpkinLevel: number }> = ({
-  bumpkinLevel,
+const MiniGamesContent: React.FC<{ ascension: AscensionLevel }> = ({
+  ascension,
 }) => {
   const { t } = useAppTranslation();
   const { gameService } = useContext(Context);
@@ -662,7 +761,7 @@ const MiniGamesContent: React.FC<{ bumpkinLevel: number }> = ({
 
   return (
     <RowContent
-      isLocked={bumpkinLevel < 7}
+      isLocked={!meetsLevelRequirement(ascension, { ascension: 0, level: 7 })}
       title={t("checkList.miniGames.title")}
       titleIcon={swords}
       labelType={hasCompletedAll ? "success" : "warning"}
@@ -706,21 +805,20 @@ const MiniGamesContent: React.FC<{ bumpkinLevel: number }> = ({
                   </div>
                 </div>
                 <div className="flex flex-col text-xxs items-end">
-                  {getEntries(minigameInfo(option.id)?.prize?.items ?? {}).map(
-                    (entry, index) =>
-                      entry && (
-                        <Label
-                          type="default"
-                          key={index}
-                          secondaryIcon={ITEM_DETAILS[entry[0]].image}
-                          className="mr-1"
-                        >
-                          <p className="text-xxs sm:text-xs">
-                            {`${entry[1]} ${entry[0]}`}
-                          </p>
-                        </Label>
-                      ),
-                  )}
+                  {getObjectEntries(
+                    minigameInfo(option.id)?.prize?.items ?? {},
+                  ).map(([item, count]) => (
+                    <Label
+                      type="default"
+                      key={item}
+                      secondaryIcon={ITEM_DETAILS[item].image}
+                      className="mr-1"
+                    >
+                      <p className="text-xxs sm:text-xs">
+                        {`${count} ${item}`}
+                      </p>
+                    </Label>
+                  ))}
                 </div>
               </OuterPanel>
             );
@@ -733,13 +831,13 @@ const MiniGamesContent: React.FC<{ bumpkinLevel: number }> = ({
 
 const Heading: React.FC<{
   location: string;
-  bumpkinLevel: number;
-  requiredLevel: number;
+  ascension: AscensionLevel;
+  requiredLevel: LevelRequirement;
   locationPath: string;
-}> = ({ location, requiredLevel, bumpkinLevel, locationPath }) => {
+}> = ({ location, requiredLevel, ascension, locationPath }) => {
   const { t } = useAppTranslation();
   const navigate = useNavigate();
-  const isLocked = bumpkinLevel < requiredLevel;
+  const isLocked = !meetsLevelRequirement(ascension, requiredLevel);
   return (
     <div
       className={`flex justify-between items-center ${isLocked ? "mb-0.5" : ""}`}
@@ -756,7 +854,12 @@ const Heading: React.FC<{
           secondaryIcon={SUNNYSIDE.icons.lock}
           className="mr-2"
         >
-          {t("level.number", { level: requiredLevel })}
+          {requiredLevel.ascension !== ascension.ascension
+            ? getAscensionDisplayText({
+                ascension: requiredLevel,
+                length: "full",
+              })
+            : t("level.number", { level: requiredLevel.level })}
         </Label>
       ) : (
         <Button
@@ -842,7 +945,7 @@ const RowContent: React.FC<{
       >
         <CloseButtonPanel
           onClose={() => setShowOverlay(false)}
-          tabs={[{ name: title, icon: titleIcon }]}
+          tabs={[{ id: "overlay", name: title, icon: titleIcon }]}
         >
           {overlayContent}
         </CloseButtonPanel>

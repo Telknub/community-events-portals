@@ -1,8 +1,14 @@
 import Decimal from "decimal.js-light";
 import { updateBeehives } from "features/game/lib/updateBeehives";
-import { FlowerBed, GameState } from "features/game/types/game";
+import type { FlowerBed, GameState } from "features/game/types/game";
 import { produce } from "immer";
-import { Coordinates } from "features/game/expansion/components/MapPlacement";
+import {
+  getFlowerBoostWindows,
+  pauseWindowedTimer,
+} from "features/game/lib/boostWindows";
+import type { Coordinates } from "features/game/expansion/components/MapPlacement";
+import { FLOWER_SEEDS } from "features/game/types/flowers";
+import { FLOWERS } from "features/game/types/flowers";
 
 export type PlaceFlowerBedAction = {
   type: "flowerBed.placed";
@@ -50,9 +56,20 @@ export function placeFlowerBed({
       };
 
       if (updatedFlowerBed.flower && updatedFlowerBed.removedAt) {
-        const existingProgress =
-          updatedFlowerBed.removedAt - updatedFlowerBed.flower.plantedAt;
-        updatedFlowerBed.flower.plantedAt = createdAt - existingProgress;
+        // Pause growth across the lift (windowed banking or legacy back-date).
+        // Runs before updateBeehives below so hive pollination sees the
+        // corrected timing.
+        updatedFlowerBed.flower.plantedAt = pauseWindowedTimer({
+          timer: updatedFlowerBed.flower,
+          startedAt: updatedFlowerBed.flower.plantedAt,
+          removedAt: updatedFlowerBed.removedAt,
+          createdAt,
+          rawBaseMs:
+            FLOWER_SEEDS[FLOWERS[updatedFlowerBed.flower.name].seed]
+              .plantSeconds * 1000,
+          windows: getFlowerBoostWindows(game, createdAt),
+          trackProgress: true,
+        });
       }
       delete updatedFlowerBed.removedAt;
 

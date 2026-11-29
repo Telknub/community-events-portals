@@ -28,7 +28,11 @@ export type BeachBountyChapterArtefact =
   | "Ancient Clock"
   | "Broken Pillar"
   | "Coprolite"
-  | "Moon Crystal";
+  | "Moon Crystal"
+  | "Ammonite Shell"
+  | "Salt Dino Egg"
+  | "Otter Pebble"
+  | "Clover Coin";
 
 export type ConsumableTreasure =
   | "Pirate Cake"
@@ -86,7 +90,7 @@ export type SellableTreasure = {
   to?: Date;
 };
 
-export const SELLABLE_TREASURE: Record<BeachBountyTreasure, SellableTreasure> =
+export const SELLABLE_TREASURES: Record<BeachBountyTreasure, SellableTreasure> =
   {
     Sand: {
       sellPrice: 10,
@@ -188,6 +192,46 @@ export const SELLABLE_TREASURE: Record<BeachBountyTreasure, SellableTreasure> =
         : {
             from: CHAPTERS["Paw Prints"].startDate,
             to: CHAPTERS["Paw Prints"].endDate,
+          }),
+    },
+    "Ammonite Shell": {
+      sellPrice: 200,
+      description: "",
+      ...(hasChapterEnded("Crabs and Traps", Date.now())
+        ? {}
+        : {
+            from: CHAPTERS["Crabs and Traps"].startDate,
+            to: CHAPTERS["Crabs and Traps"].endDate,
+          }),
+    },
+    "Salt Dino Egg": {
+      sellPrice: 200,
+      description: "",
+      ...(hasChapterEnded("Salt Awakening", Date.now())
+        ? {}
+        : {
+            from: CHAPTERS["Salt Awakening"].startDate,
+            to: CHAPTERS["Salt Awakening"].endDate,
+          }),
+    },
+    "Otter Pebble": {
+      sellPrice: 200,
+      description: "",
+      ...(hasChapterEnded("Ascension Age", Date.now())
+        ? {}
+        : {
+            from: CHAPTERS["Ascension Age"].startDate,
+            to: CHAPTERS["Ascension Age"].endDate,
+          }),
+    },
+    "Clover Coin": {
+      sellPrice: 200,
+      description: "",
+      ...(hasChapterEnded("Cave Dwellers", Date.now())
+        ? {}
+        : {
+            from: CHAPTERS["Cave Dwellers"].startDate,
+            to: CHAPTERS["Cave Dwellers"].endDate,
           }),
     },
   };

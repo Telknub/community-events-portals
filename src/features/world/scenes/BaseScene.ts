@@ -1,35 +1,45 @@
-import Phaser, { Physics } from "phaser";
+import Phaser, { type Physics } from "phaser";
 import VirtualJoystick from "phaser3-rex-plugins/plugins/virtualjoystick.js";
 
 import { SQUARE_WIDTH } from "features/game/lib/constants";
 import { BumpkinContainer } from "../containers/BumpkinContainer";
 import { PetContainer } from "../containers/PetContainer";
-import { PetNFTType } from "features/game/types/pets";
+import type { PetNFTType } from "features/game/types/pets";
 import { interactableModalManager } from "../ui/InteractableModals";
-import { NPCName, NPC_WEARABLES } from "lib/npcs";
+import { type NPCName, NPC_WEARABLES } from "lib/npcs";
 import { npcModalManager } from "../ui/NPCModals";
-import { BumpkinParts } from "lib/utils/tokenUriBuilder";
-import { EventObject } from "xstate";
+import { getKeys } from "lib/object";
+import type { BumpkinParts } from "lib/utils/tokenUriBuilder";
+import type { EventObject } from "xstate";
 import { isTouchDevice } from "../lib/device";
-import { SPAWNS } from "../lib/spawn";
-import { AudioController, WalkAudioController } from "../lib/AudioController";
-import { createErrorLogger } from "lib/errorLogger";
-import { Coordinates } from "features/game/expansion/components/MapPlacement";
-import { Footsteps } from "assets/sound-effects/soundEffects";
+import { SPAWNS, type SpawnFromId } from "../lib/spawn";
 import {
+  type AudioController,
+  WalkAudioController,
+} from "../lib/AudioController";
+import { createErrorLogger } from "lib/errorLogger";
+import type { Coordinates } from "features/game/expansion/components/MapPlacement";
+import type { Footsteps } from "assets/sound-effects/soundEffects";
+import type {
   MachineInterpreter as MMOMachineInterpreter,
   SceneId,
 } from "../mmoMachine";
-import { MicroInteraction, Player, PlazaRoomState } from "../types/Room";
-import { FactionName, GameState, IslandType } from "features/game/types/game";
+import type { MicroInteraction, Player, PlazaRoomState } from "../types/Room";
+import type {
+  FactionName,
+  GameState,
+  IslandType,
+  Order,
+} from "features/game/types/game";
+import { hasOrderRequirements } from "features/island/delivery/components/Orders";
 import { translate } from "lib/i18n/translate";
-import { Room } from "colyseus.js";
+import type { Room } from "colyseus.js";
 
 import defaultTilesetConfig from "assets/map/tileset.json";
 
-import { MachineInterpreter } from "features/game/lib/gameMachine";
-import { MachineInterpreter as AuthMachineInterpreter } from "features/auth/lib/authMachine";
-import { PhaserNavMesh } from "phaser-navmesh";
+import type { MachineInterpreter } from "features/game/lib/gameMachine";
+import type { MachineInterpreter as AuthMachineInterpreter } from "features/auth/lib/authMachine";
+import type { PhaserNavMesh } from "phaser-navmesh";
 import {
   AUDIO_MUTED_EVENT,
   getAudioMutedSetting,
@@ -37,7 +47,7 @@ import {
 import { NightShaderPipeline } from "../shaders/nightShader";
 import {
   PLAZA_SHADER_EVENT,
-  PlazaShader,
+  type PlazaShader,
   PlazaShaders,
   getPlazaShaderSetting,
 } from "lib/utils/hooks/usePlazaShader";
@@ -48,9 +58,11 @@ import { STREAM_REWARD_COOLDOWN } from "../ui/player/StreamReward";
 import { hasVipAccess } from "features/game/lib/vipAccess";
 import {
   playerModalManager,
-  PlayerModalPlayer,
+  type PlayerModalPlayer,
 } from "features/social/lib/playerModalManager";
 import { rewardModalManager } from "features/social/lib/rewardModalManager";
+import { waveModalManager } from "features/social/lib/waveModalManager";
+import { BONUSES } from "features/game/types/bonuses";
 
 export type NPCBumpkin = {
   x: number;
@@ -113,6 +125,35 @@ type OutgoingMicroInteractionState = {
 
 const MICRO_INTERACTION_TIMEOUT_MS = 5000;
 
+/** Lets the NPC modal fade out before the NPC behind it celebrates. */
+const NPC_DANCE_DELAY_MS = 300;
+
+/** How close the player comes before an NPC with a delivery waves at them. */
+const NPC_GREETING_DISTANCE = 80;
+/**
+ * How far the player goes before that NPC will wave at them again. Further
+ * than the greeting distance, so pacing along its edge doesn't set them off.
+ */
+const NPC_GREETING_RESET_DISTANCE = 110;
+
+type NPCCelebration = {
+  giftedAt: number;
+  friendship: number;
+  deliveries: number;
+};
+
+/**
+ * When the NPC was last gifted a flower, their friendship after it, and how
+ * many deliveries the player has made to them.
+ */
+const getNPCCelebration = (game: GameState, npc: NPCName): NPCCelebration => ({
+  giftedAt: game.npcs?.[npc]?.friendship?.giftedAt ?? 0,
+  friendship: game.npcs?.[npc]?.friendship?.points ?? 0,
+  deliveries: game.npcs?.[npc]?.deliveryCount ?? 0,
+});
+
+type PendingNPCCelebration = "gift" | "delivery";
+
 export abstract class BaseScene extends Phaser.Scene {
   abstract sceneId: SceneId;
   eventListener?: (event: EventObject) => void;
@@ -129,6 +170,9 @@ export abstract class BaseScene extends Phaser.Scene {
   private activeInteractionTarget?: BumpkinContainer;
 
   npcs: Partial<Record<NPCName, BumpkinContainer>> = {};
+  private npcCelebrations: Partial<Record<NPCName, NPCCelebration>> = {};
+  private pendingNPCCelebrations = new Map<NPCName, PendingNPCCelebration[]>();
+  private greetedNPCs = new Set<NPCName>();
 
   currentPlayer: BumpkinContainer | undefined;
   isFacingLeft = false;
@@ -305,6 +349,11 @@ export abstract class BaseScene extends Phaser.Scene {
   };
 
   preload() {
+    this.load.spritesheet("love_aura", "world/love_aura.png", {
+      frameWidth: 20,
+      frameHeight: 19,
+    });
+
     if (this.options.map?.json) {
       const json = {
         ...this.options.map.json,
@@ -337,12 +386,28 @@ export abstract class BaseScene extends Phaser.Scene {
         this.initialiseControls();
       }
 
-      const from = this.mmoService?.state.context.previousSceneId as SceneId;
+      // Boot-time override stashed by Phaser.tsx when the world component
+      // was mounted via `navigate(..., { state: { previousSceneId } })`.
+      // Used once for the very first scene load (the route-change effect in
+      // Phaser.tsx handles subsequent navigations).
+      const initialPreviousSceneId = this.registry.get(
+        "initialPreviousSceneId",
+      ) as SpawnFromId | undefined;
+      if (initialPreviousSceneId) {
+        this.registry.remove("initialPreviousSceneId");
+      }
+
+      const from: SpawnFromId | undefined =
+        initialPreviousSceneId ??
+        this.mmoService?.getSnapshot().context.previousSceneId ??
+        undefined;
 
       let spawn = this.options.player.spawn;
 
-      if (SPAWNS()[this.sceneId]) {
-        spawn = SPAWNS()[this.sceneId][from] ?? SPAWNS()[this.sceneId].default;
+      const spawns = SPAWNS(this.gameState.bumpkin?.experience);
+      if (spawns[this.sceneId]) {
+        spawn =
+          (from && spawns[this.sceneId][from]) ?? spawns[this.sceneId].default;
       }
 
       this.createPlayer({
@@ -361,12 +426,27 @@ export abstract class BaseScene extends Phaser.Scene {
         experience: this.gameState.bumpkin?.experience ?? 0,
         totalDeliveries: this.gameState.delivery.fulfilledCount ?? 0,
         dailyStreak: this.gameState.dailyRewards?.streaks ?? 0,
-        isVip: hasVipAccess({ game: this.gameState }),
+        isVip: hasVipAccess({ game: this.gameState, now: Date.now() }),
         createdAt: this.gameState.createdAt,
         islandType: this.gameState.island.type,
       });
 
       this.initialiseCamera();
+
+      // When game state updates (e.g. after completing a delivery), refresh NPC delivery icons
+      this.game.events.on("gameStateUpdated", this.refreshDeliveryIcons, this);
+      this.game.events.on("gameStateUpdated", this.celebrateNPCs, this);
+      const stopListeningToNPCModal = npcModalManager.onClose(
+        this.playPendingNPCCelebrations,
+      );
+      this.events.once("shutdown", () => {
+        this.game.events.off("gameStateUpdated", this.refreshDeliveryIcons);
+        this.game.events.off("gameStateUpdated", this.celebrateNPCs, this);
+        stopListeningToNPCModal();
+        this.pendingNPCCelebrations.clear();
+        this.npcCelebrations = {};
+        this.greetedNPCs.clear();
+      });
 
       // handles player modal
       // get all player under the pointer click
@@ -505,7 +585,7 @@ export abstract class BaseScene extends Phaser.Scene {
       // this.physics.world.fixedStep = false; // activates sync
       // this.physics.world.fixedStep = true; // deactivates sync (default)
     } catch (error) {
-      errorLogger(JSON.stringify(error));
+      errorLogger(error as Error);
     }
 
     this.setUpNavMesh();
@@ -542,7 +622,7 @@ export abstract class BaseScene extends Phaser.Scene {
     container.add(buttonImage);
     container.add(iconImage);
     buttonImage.setDisplaySize(14, 14);
-    buttonImage.setInteractive({ useHandCursor: true });
+    buttonImage.setInteractive();
     buttonImage.on("pointerdown", () => {
       this.sound.play("button");
       buttonImage.setTexture("round_button_pressed");
@@ -1096,6 +1176,55 @@ export abstract class BaseScene extends Phaser.Scene {
             }, 5000);
           }
 
+          // Show tiara claim prompt to the sender when waving at a tiara-wearing player
+          const senderIsCurrentPlayer = currentFarmId === senderId;
+          const receiverHasTiara = receiver.clothing?.hat === "2026 Tiara";
+          const wardrobe = this.getLatestWardrobe();
+          const previousWardrobe = this.getLatestPreviousWardrobe();
+          const alreadyHasTiara =
+            !!wardrobe?.["2026 Tiara"] || !!previousWardrobe?.["2026 Tiara"];
+          const isEventActive =
+            BONUSES["2026-tiara-wave"].expiresAt &&
+            BONUSES["2026-tiara-wave"].expiresAt > Date.now();
+
+          if (
+            isEventActive &&
+            senderIsCurrentPlayer &&
+            receiverHasTiara &&
+            !alreadyHasTiara &&
+            !waveModalManager.isOpen
+          ) {
+            const openTiaraModal = () => {
+              // Double-check ownership and modal state at open time
+              const latestWardrobe = this.getLatestWardrobe();
+              const latestPreviousWardrobe = this.getLatestPreviousWardrobe();
+              const ownsTiara =
+                !!latestWardrobe?.["2026 Tiara"] ||
+                !!latestPreviousWardrobe?.["2026 Tiara"];
+
+              if (!ownsTiara && !waveModalManager.isOpen) {
+                waveModalManager.open({
+                  wavedAtClothing: receiver.clothing,
+                });
+              }
+            };
+
+            const sprite = sender.sprite;
+
+            if (sprite) {
+              // Prefer to wait until the current wave animation completes
+              sprite.once(
+                Phaser.Animations.Events.ANIMATION_COMPLETE,
+                openTiaraModal,
+              );
+              // Safety net in case the event does not fire (e.g. missing animation)
+              this.time.delayedCall(1200, openTiaraModal);
+            } else {
+              // Fallback timing if no sprite is available
+              this.time.delayedCall(1200, openTiaraModal);
+            }
+          }
+
           break;
         }
         case "cheer_ack":
@@ -1471,18 +1600,40 @@ export abstract class BaseScene extends Phaser.Scene {
     );
   }
 
+  public initialiseJoystick() {
+    if (this.joystick) return;
+
+    const { centerX, centerY, height } = this.cameras.main;
+    this.joystick = new VirtualJoystick(this, {
+      x: centerX,
+      y: centerY - 35 + height / this.zoom / 2,
+      radius: 15,
+      base: this.add.circle(0, 0, 15, 0x000000, 0.2).setDepth(1000000000),
+      thumb: this.add.circle(0, 0, 7, 0xffffff, 0.2).setDepth(1000000000),
+      forceMin: 2,
+    });
+  }
+
   public initialiseControls() {
+    // Scenes are restarted on the same instance and the joystick's display
+    // objects are destroyed with the scene, so drop the stale reference.
+    this.events.once("shutdown", () => {
+      this.joystick = undefined;
+    });
+
     if (isTouchDevice()) {
-      // Initialise joystick
-      const { centerX, centerY, height } = this.cameras.main;
-      this.joystick = new VirtualJoystick(this, {
-        x: centerX,
-        y: centerY - 35 + height / this.zoom / 2,
-        radius: 15,
-        base: this.add.circle(0, 0, 15, 0x000000, 0.2).setDepth(1000000000),
-        thumb: this.add.circle(0, 0, 7, 0xffffff, 0.2).setDepth(1000000000),
-        forceMin: 2,
-      });
+      this.initialiseJoystick();
+    } else {
+      // Some touch-only devices report a fine pointer and a desktop user
+      // agent. The joystick is their only way to move, so create it the first
+      // time a touch actually happens.
+      const onPointerDown = (pointer: Phaser.Input.Pointer) => {
+        if (!pointer.wasTouch) return;
+
+        this.initialiseJoystick();
+        this.input.off("pointerdown", onPointerDown);
+      };
+      this.input.on("pointerdown", onPointerDown);
     }
 
     // Initialise Keyboard
@@ -1534,6 +1685,19 @@ export abstract class BaseScene extends Phaser.Scene {
 
   public get authService() {
     return this.registry.get("authService") as AuthMachineInterpreter;
+  }
+
+  private getLatestWardrobe() {
+    const snapshot = this.gameService?.getSnapshot();
+    return snapshot?.context.state.wardrobe ?? this.gameState.wardrobe;
+  }
+
+  private getLatestPreviousWardrobe() {
+    const snapshot = this.gameService?.getSnapshot();
+    return (
+      snapshot?.context.state.previousWardrobe ??
+      this.gameState.previousWardrobe
+    );
   }
 
   public get username() {
@@ -1755,6 +1919,7 @@ export abstract class BaseScene extends Phaser.Scene {
     this.switchScene();
     this.updatePlayer();
     this.updateOtherPlayers();
+    this.greetNearbyNPCs();
     this.updateShaders();
     this.updateUsernames();
     this.updateFactions();
@@ -2191,8 +2356,9 @@ export abstract class BaseScene extends Phaser.Scene {
       this.switchToScene = undefined;
 
       let spawn = this.options.player.spawn;
-      if (SPAWNS()[warpTo]) {
-        spawn = SPAWNS()[warpTo][this.sceneId] ?? SPAWNS()[warpTo].default;
+      const spawns = SPAWNS(this.gameState.bumpkin?.experience);
+      if (spawns[warpTo]) {
+        spawn = spawns[warpTo][this.sceneId] ?? spawns[warpTo].default;
       }
       // This will cause a loop
       // this.registry.get("navigate")(`/world/${warpTo}`);
@@ -2230,7 +2396,17 @@ export abstract class BaseScene extends Phaser.Scene {
   }
 
   initialiseNPCs(npcs: NPCBumpkin[]) {
+    const now = Date.now();
+    const gameState = this.gameState;
+    const orders = gameState.delivery?.orders ?? [];
     npcs.forEach((bumpkin) => {
+      const order = orders.find(
+        (o: Order) =>
+          o.from === bumpkin.npc && now >= o.readyAt && !o.completedAt,
+      );
+      const showDeliveryIcon =
+        !!order && hasOrderRequirements({ order, state: gameState });
+
       const defaultClick = () => {
         const distance = Phaser.Math.Distance.BetweenPoints(
           container,
@@ -2255,6 +2431,7 @@ export abstract class BaseScene extends Phaser.Scene {
         onClick: bumpkin.onClick ?? defaultClick,
         name: bumpkin.hideLabel ? undefined : bumpkin.npc,
         direction: bumpkin.direction ?? "right",
+        showDeliveryIcon,
       });
 
       container.setDepth(bumpkin.y);
@@ -2268,8 +2445,110 @@ export abstract class BaseScene extends Phaser.Scene {
       this.colliders?.add(container);
       this.triggerColliders?.add(container);
       this.npcs[bumpkin.npc] = container;
+      this.npcCelebrations[bumpkin.npc] = getNPCCelebration(
+        gameState,
+        bumpkin.npc,
+      );
     });
   }
+
+  /**
+   * An NPC in this scene dances when the player gifts them a flower, and
+   * hops with a heart when the player delivers to them.
+   */
+  private celebrateNPCs = () => {
+    const gameState = this.gameState;
+    if (!gameState) return;
+
+    getKeys(this.npcCelebrations).forEach((npc) => {
+      const previous = this.npcCelebrations[npc];
+      const current = getNPCCelebration(gameState, npc);
+      this.npcCelebrations[npc] = current;
+
+      if (!previous) return;
+
+      // A delivery also raises friendship, but only a gift moves `giftedAt`
+      const gifted =
+        current.giftedAt > previous.giftedAt &&
+        current.friendship > previous.friendship;
+
+      const celebration: PendingNPCCelebration | undefined = gifted
+        ? "gift"
+        : current.deliveries > previous.deliveries
+          ? "delivery"
+          : undefined;
+      if (!celebration) return;
+
+      // A gift and a delivery made in one visit both play, in that order
+      const pending = this.pendingNPCCelebrations.get(npc) ?? [];
+      if (!pending.includes(celebration)) {
+        this.pendingNPCCelebrations.set(npc, [...pending, celebration]);
+      }
+    });
+
+    // The NPC is hidden behind their modal - wait until it closes
+    if (!npcModalManager.isOpen) {
+      this.playPendingNPCCelebrations();
+    }
+  };
+
+  private playPendingNPCCelebrations = () => {
+    if (this.pendingNPCCelebrations.size === 0) return;
+
+    const celebrations = [...this.pendingNPCCelebrations];
+    this.pendingNPCCelebrations.clear();
+
+    this.time.delayedCall(NPC_DANCE_DELAY_MS, () => {
+      celebrations.forEach(([npc, pending]) => {
+        const playNext = ([celebration, ...rest]: PendingNPCCelebration[]) => {
+          const container = this.npcs[npc];
+          if (!celebration || !container?.active) return;
+
+          const next = () => playNext(rest);
+          if (celebration === "gift") container.dance(next);
+          else container.receive(next);
+        };
+
+        playNext(pending);
+      });
+    });
+  };
+
+  /**
+   * An NPC the player can deliver to waves each time the player comes near.
+   */
+  private greetNearbyNPCs() {
+    const player = this.currentPlayer;
+    if (!player) return;
+
+    getKeys(this.npcs).forEach((npc) => {
+      const container = this.npcs[npc];
+      if (!container?.active) return;
+
+      const distance = Phaser.Math.Distance.BetweenPoints(container, player);
+
+      if (this.greetedNPCs.has(npc)) {
+        // The player has walked off - wave again when they come back
+        if (distance > NPC_GREETING_RESET_DISTANCE) {
+          this.greetedNPCs.delete(npc);
+        }
+        return;
+      }
+
+      if (!container.hasDelivery || distance > NPC_GREETING_DISTANCE) return;
+
+      // Not ready to wave yet (still loading) - try again on a later tick
+      if (container.greet(player)) this.greetedNPCs.add(npc);
+    });
+  }
+
+  private refreshDeliveryIcons = () => {
+    for (const [npcName, container] of Object.entries(this.npcs)) {
+      if (npcName && container) {
+        container.updateDeliveryIconVisibility(npcName as NPCName);
+      }
+    }
+  };
 
   teleportModerator(x: number, y: number, sceneId: SceneId) {
     if (sceneId === this.sceneId) {

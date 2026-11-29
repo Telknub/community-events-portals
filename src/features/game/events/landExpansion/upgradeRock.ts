@@ -4,15 +4,20 @@ import { produce } from "immer";
 import {
   ADVANCED_RESOURCES,
   RESOURCE_MULTIPLIER,
-  RockName,
+  type RockName,
 } from "features/game/types/resources";
-import { GameState, InventoryItemName, Rock } from "features/game/types/game";
-import { getObjectEntries } from "features/game/expansion/lib/utils";
+import type {
+  GameState,
+  InventoryItemName,
+  Rock,
+} from "features/game/types/game";
+import { getObjectEntries } from "lib/object";
 import { trackFarmActivity } from "features/game/types/farmActivity";
 import {
   canUpgrade,
   getUpgradeableNodes,
 } from "features/game/lib/resourceNodes";
+import { freshRockTimer } from "features/game/lib/freshNodes";
 
 export type UpgradeRockAction = {
   type: "rock.upgraded";
@@ -23,6 +28,7 @@ export type UpgradeRockAction = {
     | "Iron Rock"
     | "Sunstone Rock"
     | "Crimstone Rock"
+    | "Ascension Crystal"
   >;
   id: string;
 };
@@ -110,7 +116,7 @@ export function upgradeRock({
     if (placement) {
       const newRock: Rock = {
         createdAt,
-        stone: { minedAt: 0 },
+        stone: freshRockTimer(action.upgradeTo),
         x: placement.x,
         y: placement.y,
         tier: advancedResource.preRequires.tier === 1 ? 2 : 3,

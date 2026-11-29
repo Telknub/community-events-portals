@@ -8,7 +8,7 @@ import React, {
 import { useActor, useSelector } from "@xstate/react";
 import { Button } from "components/ui/Button";
 import { OuterPanel } from "components/ui/Panel";
-import {
+import type {
   LandscapingPlaceable,
   MachineInterpreter,
 } from "features/game/expansion/placeable/landscapingMachine";
@@ -22,33 +22,50 @@ import { ITEM_DETAILS } from "features/game/types/images";
 import Decimal from "decimal.js-light";
 import { detectCollision } from "features/game/expansion/placeable/lib/collisionDetection";
 import {
-  CollectibleName,
+  type CollectibleName,
   COLLECTIBLES_DIMENSIONS,
-  getKeys,
 } from "features/game/types/craftables";
+import { getKeys } from "lib/object";
 import {
-  BuildingName,
+  type BuildingName,
   BUILDINGS_DIMENSIONS,
-  Dimensions,
+  type Dimensions,
 } from "features/game/types/buildings";
 import { ANIMAL_DIMENSIONS } from "features/game/types/craftables";
-import { PlaceableLocation } from "features/game/types/collectibles";
+import type { PlaceableLocation } from "features/game/types/collectibles";
 import { Label } from "components/ui/Label";
 import { RESOURCE_DIMENSIONS } from "features/game/types/resources";
-import { LANDSCAPING_DECORATIONS } from "features/game/types/decorations";
+import {
+  HOME_LANDSCAPING_DECORATIONS,
+  LANDSCAPING_DECORATIONS,
+} from "features/game/types/decorations";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { ITEM_ICONS } from "features/island/hud/components/inventory/Chest";
-import { GameState, TemperateSeasonName } from "features/game/types/game";
+import type { GameState, TemperateSeasonName } from "features/game/types/game";
 import {
   isBuildingUpgradable,
   makeUpgradableBuildingKey,
-  UpgradableBuildingType,
+  type UpgradableBuildingType,
 } from "features/game/events/landExpansion/upgradeBuilding";
 import { getCurrentBiome } from "features/island/biomes/biomes";
 import { EXPIRY_COOLDOWNS } from "features/game/lib/collectibleBuilt";
-import { Coordinates } from "features/game/expansion/components/MapPlacement";
+import type { Coordinates } from "features/game/expansion/components/MapPlacement";
 import { COMPETITION_POINTS } from "features/game/types/competitions";
 import { useNow } from "lib/utils/hooks/useNow";
+import {
+  needsPlacementConfirmation,
+  PlacementConfirmationModal,
+} from "features/game/expansion/placeable/PlacementConfirmationModal";
+import {
+  getPetType,
+  getPlacedCommonPetTypesInPetHouse,
+  getPlacedNFTPetTypesInPetHouse,
+  getPlacedNFTPetsCount,
+  PET_HOUSE_CAPACITY,
+  PET_TYPES,
+} from "features/game/types/pets";
+import { ModalContext } from "features/game/components/modal/ModalProvider";
+import { isPlacingFirstScarecrow } from "features/island/buildings/components/building/workBench/lib/onboarding";
 
 interface Props {
   location: PlaceableLocation;
@@ -95,6 +112,7 @@ const calculateNextPlacement = ({
 
 export const PlaceableController: React.FC<Props> = ({ location }) => {
   const { gameService } = useContext(Context);
+  const { openModal } = useContext(ModalContext);
   const child = gameService.getSnapshot().children
     .landscaping as MachineInterpreter;
   const { t } = useAppTranslation();
@@ -110,44 +128,150 @@ export const PlaceableController: React.FC<Props> = ({ location }) => {
     },
     send,
   ] = useActor(child);
+  const placingState = useSelector(child, (state) =>
+    state.matches({ editing: "placing" }),
+  );
 
   const state = useSelector(gameService, (state) => state.context.state);
   const [previousPosition, setPreviousPosition] = useState<
     Coordinates | undefined
   >();
+  const [pendingConfirmation, setPendingConfirmation] = useState(false);
 
   const now = useNow();
 
+  // Calculate blocking conditions early so they can be used in keyboard handler
+  const isPetCollectible = placeable?.name
+    ? placeable.name in PET_TYPES
+    : false;
+  const isPetNFT = placeable?.name === "Pet";
+
+  // Check pet house capacity
+  const petHouseLevel = state.petHouse?.level ?? 1;
+  const petHouseCapacity = PET_HOUSE_CAPACITY[petHouseLevel] ?? {
+    commonPets: 0,
+    nftPets: 0,
+  };
+
+  // When moving an already-placed pet, exclude it from counts so re-positioning is allowed
+  const isPlaceableAlreadyInPetHouse =
+    location === "petHouse" &&
+    (isPetNFT
+      ? placeable?.id != null &&
+        state.pets?.nfts?.[Number(placeable.id)]?.location === "petHouse"
+      : isPetCollectible &&
+        placeable?.id != null &&
+        (state.petHouse?.pets?.[
+          placeable.name as keyof typeof state.petHouse.pets
+        ]?.some((p) => p.id === placeable.id && p.coordinates) ??
+          false));
+
+  const excludeCommonPetId =
+    isPlaceableAlreadyInPetHouse && isPetCollectible && placeable?.id
+      ? String(placeable.id)
+      : undefined;
+  const excludeNftPetId =
+    isPlaceableAlreadyInPetHouse && isPetNFT && placeable?.id
+      ? Number(placeable.id)
+      : undefined;
+
+  const placedCommonPetTypes = getPlacedCommonPetTypesInPetHouse(
+    state.petHouse,
+    excludeCommonPetId,
+  );
+  const placedNFTPetsCount = getPlacedNFTPetsCount(state.pets, excludeNftPetId);
+
+  const selectedCommonPetType =
+    isPetCollectible && placeable?.name
+      ? PET_TYPES[placeable.name as keyof typeof PET_TYPES]
+      : undefined;
+  const isPetHouseFullCommon =
+    location === "petHouse" &&
+    isPetCollectible &&
+    !!selectedCommonPetType &&
+    !placedCommonPetTypes.includes(selectedCommonPetType) &&
+    placedCommonPetTypes.length >= petHouseCapacity.commonPets;
+
+  const isPetHouseFullNFT =
+    location === "petHouse" &&
+    isPetNFT &&
+    placedNFTPetsCount >= petHouseCapacity.nftPets;
+
+  // One NFT per type in pet house: block if this pet's type is already placed
+  const selectedNFTPet =
+    location === "petHouse" && isPetNFT && placeable?.id
+      ? state.pets?.nfts?.[Number(placeable.id)]
+      : undefined;
+  const selectedPetType = selectedNFTPet
+    ? getPetType(selectedNFTPet)
+    : undefined;
+  const placedNFTPetTypes = getPlacedNFTPetTypesInPetHouse(
+    state.pets,
+    excludeNftPetId,
+  );
+  const isPetHouseTypeAlreadyPlaced =
+    location === "petHouse" &&
+    isPetNFT &&
+    !!selectedPetType &&
+    placedNFTPetTypes.includes(selectedPetType);
+
+  const isWrongLocation = placeable?.name
+    ? (location === "home" &&
+        ((!COLLECTIBLES_DIMENSIONS[placeable.name as CollectibleName] &&
+          placeable.name !== "Bud" &&
+          placeable.name !== "FarmHand" &&
+          placeable.name !== "Bumpkin") ||
+          (placeable.name in LANDSCAPING_DECORATIONS &&
+            !HOME_LANDSCAPING_DECORATIONS.includes(
+              placeable.name as (typeof HOME_LANDSCAPING_DECORATIONS)[number],
+            )) ||
+          placeable.name === "Magic Bean")) ||
+      (location === "petHouse" && !isPetCollectible && !isPetNFT)
+    : false;
+
+  const isFoxShrineDisabled =
+    placeable?.name === "Fox Shrine" &&
+    now < COMPETITION_POINTS.BUILDING_FRIENDSHIPS.endAt;
+
+  const isPlacementBlocked =
+    collisionDetected ||
+    isWrongLocation ||
+    isFoxShrineDisabled ||
+    isPetHouseFullCommon ||
+    isPetHouseFullNFT ||
+    isPetHouseTypeAlreadyPlaced;
+
   const dimensions = useMemo(() => {
-    if (placeable?.name === "Bud") {
-      return { width: 1, height: 1 };
-    } else if (placeable?.name === "Pet") {
-      return { width: 2, height: 2 };
-    } else if (placeable?.name) {
+    if (placeable?.name) {
       return {
         ...BUILDINGS_DIMENSIONS,
         ...COLLECTIBLES_DIMENSIONS,
         ...ANIMAL_DIMENSIONS,
         ...RESOURCE_DIMENSIONS,
+        Bud: { width: 1, height: 1 },
+        Pet: { width: 2, height: 2 },
+        FarmHand: { width: 1, height: 1 },
+        Bumpkin: { width: 1, height: 1 },
       }[placeable.name];
     }
     return { width: 0, height: 0 };
   }, [placeable]);
 
-  const handleConfirmPlacement = useCallback(() => {
-    // prevents multiple toasts while spam clicking place button
-    if (!child.state.matches({ editing: "placing" })) {
-      return;
-    }
-
+  const executePlacement = useCallback(() => {
     const state = gameService.getSnapshot().context.state;
 
     if (!placeable) return;
 
+    // Read before the placement lands: afterwards the scarecrow is on the farm.
+    const isFirstScarecrow = isPlacingFirstScarecrow(state, placeable.name);
+
     const items = getChestItems(state);
 
     const available =
-      placeable?.name === "Bud" || placeable?.name === "Pet"
+      placeable?.name === "Bud" ||
+      placeable?.name === "Pet" ||
+      placeable?.name === "FarmHand" ||
+      placeable?.name === "Bumpkin"
         ? new Decimal(1)
         : (items[placeable.name] ?? new Decimal(0));
 
@@ -175,7 +299,12 @@ export const PlaceableController: React.FC<Props> = ({ location }) => {
       placeMore = false;
     }
 
-    if (placeable?.name === "Bud" || placeable?.name === "Pet") {
+    if (
+      placeable?.name === "Bud" ||
+      placeable?.name === "Pet" ||
+      placeable?.name === "FarmHand" ||
+      placeable?.name === "Bumpkin"
+    ) {
       placeMore = false;
     } else {
       const previous = state.inventory[placeable.name] ?? new Decimal(0);
@@ -213,18 +342,36 @@ export const PlaceableController: React.FC<Props> = ({ location }) => {
       send({ type: "PLACE", location });
       setPreviousPosition(coordinates);
     }
+
+    // Tutorial: scarecrow down, Pete sends the player to expand again.
+    if (isFirstScarecrow) {
+      openModal("PETE_EXPAND");
+    }
   }, [
-    child.state,
-    gameService,
-    placeable,
-    requirements,
-    maximum,
-    previousPosition,
     coordinates,
     dimensions,
+    gameService,
     location,
+    maximum,
+    openModal,
+    placeable,
+    previousPosition,
+    requirements,
     send,
   ]);
+
+  const handleConfirmPlacement = useCallback(() => {
+    // prevents multiple toasts while spam clicking place button
+    if (!placingState) return;
+    if (!placeable) return;
+
+    if (needsPlacementConfirmation(placeable.name)) {
+      setPendingConfirmation(true);
+      return;
+    }
+
+    executePlacement();
+  }, [placingState, placeable, executePlacement]);
 
   const handleCancelPlacement = useCallback(() => {
     send("BACK");
@@ -234,7 +381,7 @@ export const PlaceableController: React.FC<Props> = ({ location }) => {
   // Confirm placement on Enter/NumpadEnter; cancel on Escape
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!child.state.matches({ editing: "placing" })) return;
+      if (!placingState) return;
 
       if (e.key === "Escape") {
         e.preventDefault();
@@ -244,7 +391,7 @@ export const PlaceableController: React.FC<Props> = ({ location }) => {
 
       if (
         (e.key === "Enter" || e.key === "NumpadEnter") &&
-        !collisionDetected
+        !isPlacementBlocked
       ) {
         // Prevent default submit behavior
         e.preventDefault();
@@ -254,7 +401,12 @@ export const PlaceableController: React.FC<Props> = ({ location }) => {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [child, collisionDetected, handleCancelPlacement, handleConfirmPlacement]);
+  }, [
+    isPlacementBlocked,
+    handleCancelPlacement,
+    handleConfirmPlacement,
+    placingState,
+  ]);
 
   const island = useSelector(
     gameService,
@@ -279,7 +431,13 @@ export const PlaceableController: React.FC<Props> = ({ location }) => {
     season: TemperateSeasonName,
     level?: number,
   ) => {
-    if (placeable && (placeable === "Bud" || placeable === "Pet")) {
+    if (
+      placeable &&
+      (placeable === "Bud" ||
+        placeable === "Pet" ||
+        placeable === "FarmHand" ||
+        placeable === "Bumpkin")
+    ) {
       return "";
     }
     if (!placeable) return "";
@@ -293,7 +451,10 @@ export const PlaceableController: React.FC<Props> = ({ location }) => {
 
   const items = getChestItems(state);
   const available =
-    placeable?.name === "Bud" || placeable?.name === "Pet"
+    placeable?.name === "Bud" ||
+    placeable?.name === "Pet" ||
+    placeable?.name === "FarmHand" ||
+    placeable?.name === "Bumpkin"
       ? new Decimal(1)
       : (items[placeable.name] ?? new Decimal(0));
 
@@ -334,17 +495,6 @@ export const PlaceableController: React.FC<Props> = ({ location }) => {
     );
   };
 
-  const isWrongLocation =
-    location === "home" &&
-    ((!COLLECTIBLES_DIMENSIONS[placeable.name as CollectibleName] &&
-      placeable.name !== "Bud") ||
-      placeable.name in LANDSCAPING_DECORATIONS ||
-      placeable.name === "Magic Bean");
-
-  const isFoxShrineDisabled =
-    placeable.name === "Fox Shrine" &&
-    now < COMPETITION_POINTS.BUILDING_FRIENDSHIPS.endAt;
-
   return (
     <div className="absolute bottom-2 left-1/2 -translate-x-1/2">
       <OuterPanel>
@@ -368,6 +518,26 @@ export const PlaceableController: React.FC<Props> = ({ location }) => {
           </Label>
         )}
 
+        {isPetHouseFullCommon && (
+          <Label
+            icon={SUNNYSIDE.icons.cancel}
+            className="mx-auto my-1"
+            type="danger"
+          >
+            {t("error.petHouseFullCommon")}
+          </Label>
+        )}
+
+        {isPetHouseFullNFT && (
+          <Label
+            icon={SUNNYSIDE.icons.cancel}
+            className="mx-auto my-1"
+            type="danger"
+          >
+            {t("error.petHouseFullNFT")}
+          </Label>
+        )}
+
         {getHint()}
 
         <div
@@ -383,9 +553,7 @@ export const PlaceableController: React.FC<Props> = ({ location }) => {
           </Button>
 
           <Button
-            disabled={
-              collisionDetected || isWrongLocation || isFoxShrineDisabled
-            }
+            disabled={isPlacementBlocked}
             onClick={handleConfirmPlacement}
           >
             <img
@@ -396,6 +564,17 @@ export const PlaceableController: React.FC<Props> = ({ location }) => {
           </Button>
         </div>
       </OuterPanel>
+
+      {pendingConfirmation && placeable && (
+        <PlacementConfirmationModal
+          itemName={placeable.name}
+          onCancel={() => setPendingConfirmation(false)}
+          onConfirm={() => {
+            setPendingConfirmation(false);
+            executePlacement();
+          }}
+        />
+      )}
     </div>
   );
 };

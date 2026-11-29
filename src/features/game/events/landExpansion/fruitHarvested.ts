@@ -5,37 +5,42 @@ import {
 } from "features/game/lib/collectibleBuilt";
 import {
   getBudYieldBoosts,
-  Resource,
+  type Resource,
 } from "features/game/lib/getBudYieldBoosts";
 import {
   trackFarmActivity,
-  FarmActivityName,
+  type FarmActivityName,
 } from "features/game/types/farmActivity";
 import {
-  GreenHouseFruitName,
+  type GreenHouseFruitName,
   PATCH_FRUIT,
-  PATCH_FRUIT_SEEDS,
-  PatchFruit,
-  PatchFruitName,
+  type PatchFruitName,
+  isFullMoonFruit,
 } from "features/game/types/fruits";
-import {
+import type {
   BoostName,
   CriticalHitName,
   GameState,
-  PlantedFruit,
 } from "features/game/types/game";
-import { FruitCompostName } from "features/game/types/composters";
+import type { FruitCompostName } from "features/game/types/composters";
 import { getPlantedAt } from "./fruitPlanted";
 import { isWearableActive } from "features/game/lib/wearables";
 import { isGreenhouseFruit } from "./plantGreenhouse";
 import { FACTION_ITEMS } from "features/game/lib/factions";
 import { produce } from "immer";
+import { getActiveCalendarEvent } from "features/game/types/calendar";
+import { getActiveGuardian } from "features/game/lib/getActiveGuardian";
 import {
-  getActiveCalendarEvent,
-  getActiveGuardian,
-} from "features/game/types/calendar";
+  getWeatherEvents,
+  getWindfallBonus,
+} from "features/game/lib/weatherItemCover";
+import { hasFeatureAccess } from "lib/flags";
 import { getFruitfulBlendBuff } from "./fertiliseFruitPatch";
 import { updateBoostUsed } from "features/game/types/updateBoostUsed";
+import { prngChance } from "lib/prng";
+import { KNOWN_IDS } from "features/game/types";
+import { isFruitReadyToHarvest } from "./fruitPatchReadiness";
+import { getSkillLevel, SKILL_RANKS } from "features/game/types/bumpkinSkills";
 
 export type HarvestFruitAction = {
   type: "fruit.harvested";
@@ -46,30 +51,17 @@ type Options = {
   state: Readonly<GameState>;
   action: HarvestFruitAction;
   createdAt?: number;
+  farmId: number;
 };
 
-export const isFruitReadyToHarvest = (
-  createdAt: number,
-  plantedFruit: PlantedFruit,
-  fruitDetails: PatchFruit,
-) => {
-  const { seed } = PATCH_FRUIT[fruitDetails.name];
-  const { plantSeconds } = PATCH_FRUIT_SEEDS[seed];
-
-  return (
-    createdAt -
-      (plantedFruit.harvestedAt
-        ? plantedFruit.harvestedAt
-        : plantedFruit.plantedAt) >=
-    plantSeconds * 1000
-  );
-};
+export { isFruitReadyToHarvest };
 
 type FruitYield = {
   name: GreenHouseFruitName | PatchFruitName;
   game: GameState;
   fertiliser?: FruitCompostName;
-  criticalDrop?: (name: CriticalHitName) => boolean;
+  prngArgs?: { farmId: number; counter: number };
+  now: number;
 };
 
 const isFruit = (resource: Resource): resource is PatchFruitName => {
@@ -94,15 +86,42 @@ export function getFruitYield({
   game,
   name,
   fertiliser,
-  criticalDrop = () => false,
-}: FruitYield): { amount: number; boostsUsed: BoostName[] } {
+  prngArgs,
+  now,
+}: FruitYield): {
+  amount: number;
+  boostsUsed: { name: BoostName; value: string }[];
+} {
   const { bumpkin } = game;
   let amount = 1;
-  const boostsUsed: BoostName[] = [];
+  const boostsUsed: { name: BoostName; value: string }[] = [];
+
+  if (prngArgs) {
+    const itemId = KNOWN_IDS[name];
+    const criticalDrop = (criticalHitName: CriticalHitName, chance: number) =>
+      prngChance({ ...prngArgs, itemId, chance, criticalHitName });
+
+    // Generous Orchard: 20%/30%/50% chance of +1 patch fruit (scales with rank)
+    const generousOrchardLevel = getSkillLevel(
+      bumpkin.skills,
+      "Generous Orchard",
+    );
+    if (
+      generousOrchardLevel &&
+      criticalDrop(
+        "Generous Orchard",
+        SKILL_RANKS["Generous Orchard"].ranks[generousOrchardLevel - 1],
+      ) &&
+      isFruit(name)
+    ) {
+      amount += 1;
+      boostsUsed.push({ name: "Generous Orchard", value: "+1" });
+    }
+  }
 
   if (name === "Apple" && isCollectibleBuilt({ name: "Lady Bug", game })) {
     amount += 0.25;
-    boostsUsed.push("Lady Bug");
+    boostsUsed.push({ name: "Lady Bug", value: "+0.25" });
   }
 
   if (
@@ -110,22 +129,35 @@ export function getFruitYield({
     isCollectibleBuilt({ name: "Black Bearry", game })
   ) {
     amount += 1;
-    boostsUsed.push("Black Bearry");
+    boostsUsed.push({ name: "Black Bearry", value: "+1" });
+  }
+
+  if (
+    isFruit(name) &&
+    isFullMoonFruit(name) &&
+    isWearableActive({ name: "Moon Hair", game })
+  ) {
+    amount += 0.5;
+    boostsUsed.push({ name: "Moon Hair", value: "+0.5" });
   }
 
   if (isFruit(name) && isCollectibleBuilt({ name: "Macaw", game })) {
-    if (bumpkin.skills["Loyal Macaw"]) {
-      amount += 0.2;
-      boostsUsed.push("Loyal Macaw");
+    // Loyal Macaw multiplies Macaw's base +0.1 yield by 2x/3x/4x (scales with rank)
+    const loyalMacawLevel = getSkillLevel(bumpkin.skills, "Loyal Macaw");
+    if (loyalMacawLevel) {
+      // Loyal Macaw subsumes the base Macaw yield, so only its entry is recorded.
+      const value = SKILL_RANKS["Loyal Macaw"].ranks[loyalMacawLevel - 1];
+      amount += value;
+      boostsUsed.push({ name: "Loyal Macaw", value: `+${value}` });
     } else {
       amount += 0.1;
+      boostsUsed.push({ name: "Macaw", value: "+0.1" });
     }
-    boostsUsed.push("Macaw");
   }
 
   if (isFruit(name) && isWearableActive({ name: "Camel Onesie", game })) {
     amount += 0.1;
-    boostsUsed.push("Camel Onesie");
+    boostsUsed.push({ name: "Camel Onesie", value: "+0.1" });
   }
 
   if (
@@ -136,28 +168,14 @@ export function getFruitYield({
     isWearableActive({ name: "Fruit Picker Apron", game })
   ) {
     amount += 0.1;
-    boostsUsed.push("Fruit Picker Apron");
+    boostsUsed.push({ name: "Fruit Picker Apron", value: "+0.1" });
   }
 
-  if (isFruit(name) && bumpkin.skills["Fruitful Fumble"]) {
-    amount += 0.1;
-    boostsUsed.push("Fruitful Fumble");
-  }
-
-  // Glass Room, +0.1 yield
-  if (isGreenhouseFruit(name) && bumpkin.skills["Glass Room"]) {
-    amount += 0.1;
-    boostsUsed.push("Glass Room");
-  }
-
-  if (isGreenhouseFruit(name) && bumpkin.skills["Seeded Bounty"]) {
-    amount += 0.5;
-    boostsUsed.push("Seeded Bounty");
-  }
-
-  if (isGreenhouseFruit(name) && bumpkin.skills["Greasy Plants"]) {
-    amount += 1;
-    boostsUsed.push("Greasy Plants");
+  const fruitfulFumbleLevel = getSkillLevel(bumpkin.skills, "Fruitful Fumble");
+  if (isFruit(name) && fruitfulFumbleLevel) {
+    const value = SKILL_RANKS["Fruitful Fumble"].ranks[fruitfulFumbleLevel - 1];
+    amount += value;
+    boostsUsed.push({ name: "Fruitful Fumble", value: `+${value}` });
   }
 
   //Faction Quiver
@@ -170,10 +188,10 @@ export function getFruitYield({
     })
   ) {
     amount += 0.25;
-    boostsUsed.push(FACTION_ITEMS[factionName].wings);
+    boostsUsed.push({ name: FACTION_ITEMS[factionName].wings, value: "+0.25" });
   }
 
-  if (fertiliser === "Fruitful Blend") {
+  if (fertiliser === "Fruitful Blend" || fertiliser === "Turbofruit Mix") {
     const { amount: fruitfulBlendBuff, boostsUsed: fruitfulBlendBuffBoosts } =
       getFruitfulBlendBuff(game);
     amount += fruitfulBlendBuff;
@@ -182,7 +200,7 @@ export function getFruitYield({
 
   if (name === "Banana" && isWearableActive({ name: "Banana Amulet", game })) {
     amount += 0.5;
-    boostsUsed.push("Banana Amulet");
+    boostsUsed.push({ name: "Banana Amulet", value: "+0.5" });
   }
 
   if (
@@ -190,18 +208,18 @@ export function getFruitYield({
     isCollectibleBuilt({ name: "Banana Chicken", game })
   ) {
     amount += 0.1;
-    boostsUsed.push("Banana Chicken");
+    boostsUsed.push({ name: "Banana Chicken", value: "+0.1" });
   }
 
   // Lemon
   if (name === "Lemon" && isCollectibleBuilt({ name: "Lemon Shark", game })) {
     amount += 0.2;
-    boostsUsed.push("Lemon Shark");
+    boostsUsed.push({ name: "Lemon Shark", value: "+0.2" });
   }
 
   if (name === "Lemon" && isWearableActive({ name: "Lemon Shield", game })) {
     amount += 1;
-    boostsUsed.push("Lemon Shield");
+    boostsUsed.push({ name: "Lemon Shield", value: "+1" });
   }
 
   if (
@@ -209,7 +227,7 @@ export function getFruitYield({
     isCollectibleBuilt({ name: "Reveling Lemon", game })
   ) {
     amount += 0.25;
-    boostsUsed.push("Reveling Lemon");
+    boostsUsed.push({ name: "Reveling Lemon", value: "+0.25" });
   }
 
   if (
@@ -217,81 +235,76 @@ export function getFruitYield({
     isCollectibleBuilt({ name: "Tomato Bombard", game })
   ) {
     amount += 1;
-    boostsUsed.push("Tomato Bombard");
+    boostsUsed.push({ name: "Tomato Bombard", value: "+1" });
   }
 
   const { yieldBoost, budUsed } = getBudYieldBoosts(game.buds ?? {}, name);
   amount += yieldBoost;
-  if (budUsed) boostsUsed.push(budUsed);
+  if (budUsed)
+    boostsUsed.push({ name: budUsed, value: `+${yieldBoost.toString()}` });
 
   // Grape
   if (name === "Grape" && isCollectibleBuilt({ name: "Vinny", game })) {
     amount += 0.25;
-    boostsUsed.push("Vinny");
+    boostsUsed.push({ name: "Vinny", value: "+0.25" });
   }
 
   if (name === "Grape" && isCollectibleBuilt({ name: "Grape Granny", game })) {
     amount += 1;
-    boostsUsed.push("Grape Granny");
+    boostsUsed.push({ name: "Grape Granny", value: "+1" });
   }
 
   if (name === "Grape" && isWearableActive({ name: "Grape Pants", game })) {
     amount += 0.2;
-    boostsUsed.push("Grape Pants");
+    boostsUsed.push({ name: "Grape Pants", value: "+0.2" });
   }
 
-  if (
-    isGreenhouseFruit(name) &&
-    isCollectibleBuilt({ name: "Pharaoh Gnome", game })
-  ) {
-    amount += 2;
-    boostsUsed.push("Pharaoh Gnome");
-  }
-
-  if (bumpkin.skills["Zesty Vibes"] && !isGreenhouseFruit(name)) {
+  const zestyVibesLevel = getSkillLevel(bumpkin.skills, "Zesty Vibes");
+  if (zestyVibesLevel && !isGreenhouseFruit(name)) {
+    const { buff, debuff } = SKILL_RANKS["Zesty Vibes"];
     if (name === "Tomato" || name === "Lemon") {
-      amount += 1;
+      const up = buff[zestyVibesLevel - 1];
+      amount += up;
+      boostsUsed.push({ name: "Zesty Vibes", value: `+${up}` });
     } else {
-      amount -= 0.25;
+      const down = debuff[zestyVibesLevel - 1];
+      amount -= down;
+      boostsUsed.push({ name: "Zesty Vibes", value: `-${down}` });
     }
-    boostsUsed.push("Zesty Vibes");
   }
 
-  // Greenhouse Gamble 25% chance of +1 yield
-  if (
-    isGreenhouseFruit(name) &&
-    bumpkin.skills["Greenhouse Gamble"] &&
-    criticalDrop("Greenhouse Gamble")
-  ) {
+  if (isTemporaryCollectibleActive({ name: "Legendary Shrine", game, now })) {
     amount += 1;
-    boostsUsed.push("Greenhouse Gamble");
+    boostsUsed.push({ name: "Legendary Shrine", value: "+1" });
   }
 
-  // Generous Orchard: 10% chance of +1 patch fruit
-  if (
-    bumpkin.skills["Generous Orchard"] &&
-    criticalDrop("Generous Orchard") &&
-    isFruit(name)
-  ) {
-    amount += 1;
-    boostsUsed.push("Generous Orchard");
-  }
-
-  if (isTemporaryCollectibleActive({ name: "Legendary Shrine", game })) {
-    amount += 1;
-    boostsUsed.push("Legendary Shrine");
-  }
-
-  if (
+  if (hasFeatureAccess(game, "WEATHER")) {
+    // Weather Bountiful Harvest: a flat bonus per harvest.
+    const windfall = getWindfallBonus({
+      game,
+      name: "bountifulHarvest",
+      events: getWeatherEvents(game),
+      now,
+    });
+    if (windfall.amount) {
+      // Decimal, so 2.3 + 0.4 is 2.7 rather than 2.6999999999999997.
+      amount = new Decimal(amount).add(windfall.amount).toNumber();
+      boostsUsed.push({
+        name: windfall.guardian ?? "bountifulHarvest",
+        value: `+${windfall.amount}`,
+      });
+    }
+  } else if (
     getActiveCalendarEvent({ calendar: game.calendar }) === "bountifulHarvest"
   ) {
     amount += 1;
+    boostsUsed.push({ name: "bountifulHarvest", value: "+1" });
     const { activeGuardian } = getActiveGuardian({
       game,
     });
     if (activeGuardian) {
       amount += 1;
-      boostsUsed.push(activeGuardian);
+      boostsUsed.push({ name: activeGuardian, value: "+1" });
     }
   }
 
@@ -302,6 +315,7 @@ export function harvestFruit({
   state,
   action,
   createdAt = Date.now(),
+  farmId,
 }: Options): GameState {
   return produce(state, (stateCopy) => {
     const { fruitPatches, bumpkin } = stateCopy;
@@ -324,29 +338,31 @@ export function harvestFruit({
       throw new Error("Nothing was planted");
     }
 
-    const {
-      name,
-      plantedAt,
-      harvestsLeft,
-      harvestedAt,
-      criticalHit = {},
-    } = patch.fruit;
+    const { name, harvestsLeft, harvestedAt } = patch.fruit;
 
     const { seed } = PATCH_FRUIT[name];
-    const { plantSeconds } = PATCH_FRUIT_SEEDS[seed];
 
-    if (createdAt - plantedAt < plantSeconds * 1000) {
-      throw new Error("Not ready");
-    }
-
-    if (createdAt - harvestedAt < plantSeconds * 1000) {
-      throw new Error("Fruit is still replenishing");
+    // Windowed readyAt keys off the active phase (harvestedAt || plantedAt); the
+    // original grow throws "Not ready", a post-harvest replenish throws "still
+    // replenishing" — same split as the legacy two-check gate.
+    if (
+      !isFruitReadyToHarvest(
+        createdAt,
+        patch.fruit,
+        stateCopy,
+        patch.fertiliser,
+      )
+    ) {
+      throw new Error(
+        harvestedAt ? "Fruit is still replenishing" : "Not ready",
+      );
     }
 
     if (!harvestsLeft) {
       throw new Error("No harvest left");
     }
 
+    const counter = stateCopy.farmActivity[`${name} Harvested`] ?? 0;
     const { amount, boostsUsed } =
       patch.fruit.amount !== undefined
         ? { amount: patch.fruit.amount, boostsUsed: [] }
@@ -354,17 +370,29 @@ export function harvestFruit({
             game: stateCopy,
             name,
             fertiliser: patch.fertiliser?.name,
-            criticalDrop: (name) => !!(criticalHit[name] ?? 0),
+            prngArgs: { farmId, counter },
+            now: createdAt,
           });
 
     stateCopy.inventory[name] =
       stateCopy.inventory[name]?.add(amount) ?? new Decimal(amount);
 
     patch.fruit.harvestsLeft = patch.fruit.harvestsLeft - 1;
-    const { plantedAt: newPlantedAt, boostsUsed: fruitPlantedBoostsUsed } =
-      getPlantedAt(seed, stateCopy, createdAt);
+    // Patch fertiliser persists across harvests; Turbofruit Mix speeds every
+    // remaining replenish live through its window (see getTurbofruitMixWindows).
+    const {
+      plantedAt: newPlantedAt,
+      baseDurationMs: newBaseDurationMs,
+      boostsUsed: fruitPlantedBoostsUsed,
+    } = getPlantedAt(seed, stateCopy, createdAt);
     delete patch.fruit.amount;
+    // New replenish phase starts with a fresh progress bar: drop the previous
+    // phase's value (banked work, or a back-date on legacy-shaped data).
+    delete patch.fruit.boostedTime;
     patch.fruit.harvestedAt = newPlantedAt;
+    // Replenish stores the real harvestedAt + a permanent-boost-only base
+    // recovery.
+    patch.fruit.baseDurationMs = newBaseDurationMs;
 
     const activityName: FarmActivityName = `${name} Harvested`;
 

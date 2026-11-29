@@ -1,7 +1,8 @@
 import cloneDeep from "lodash.clonedeep";
-import { GameState } from "./game";
-import { getKeys } from "./decorations";
-import { CROPS } from "./crops";
+import type { GameState } from "./game";
+import { useNow } from "lib/utils/hooks/useNow";
+import { refreshBasicScarecrowTimeAOE } from "features/game/lib/aoe";
+import { appendBoostHistory } from "features/game/lib/boostWindows";
 
 // 50% faster crops, +0.2 Crops
 export type BuffName = "Power hour";
@@ -14,11 +15,11 @@ export type Buff = {
 export function isBuffActive({
   buff,
   game,
-  now = Date.now(),
+  now,
 }: {
   buff: BuffName;
   game: GameState;
-  now?: number;
+  now: number;
 }) {
   const activeBuff = game.buffs?.[buff];
   return (
@@ -26,6 +27,29 @@ export function isBuffActive({
     activeBuff.startedAt + activeBuff.durationMS > now
   );
 }
+
+export function useActiveBuff({
+  buff,
+  game,
+}: {
+  buff: BuffName;
+  game: GameState;
+}) {
+  const { buffs } = game;
+  const buffData = buffs?.[buff];
+  const buffStartedAt = buffData?.startedAt ?? 0;
+  const buffDurationMS = buffData?.durationMS ?? 0;
+  const buffEndsAt = buffStartedAt + buffDurationMS;
+
+  const now = useNow({ live: true, autoEndAt: buffEndsAt });
+  const isActive = isBuffActive({ buff, game, now });
+
+  return {
+    isActive,
+    remainingTime: buffEndsAt - now,
+  };
+}
+
 export function applyBuff({
   buff,
   game,
@@ -37,29 +61,33 @@ export function applyBuff({
 }) {
   const gameClone = cloneDeep(game);
   if (buff === "Power hour") {
-    // Apply speed to existing crops
-    getKeys(gameClone.crops).forEach((cropId) => {
-      const plot = gameClone.crops[cropId];
-
-      // Half the remaining time to harvest
-      if (plot?.crop?.plantedAt) {
-        const readyAt =
-          plot.crop.plantedAt + CROPS[plot.crop.name].harvestSeconds * 1000;
-        const remainingTime = readyAt - now;
-        plot.crop.plantedAt -= remainingTime / 2;
-      }
-    });
-
-    return {
-      ...gameClone,
-      buffs: {
-        ...(gameClone.buffs ?? {}),
-        [buff]: {
-          startedAt: Date.now(),
-          durationMS: 1000 * 60 * 60,
+    // The new Power Hour overwrites the previous one, so archive the previous
+    // window first — crops still growing keep the time it already sped up.
+    const previous = gameClone.buffs?.[buff];
+    if (previous && previous.startedAt !== now) {
+      appendBoostHistory(
+        gameClone,
+        buff,
+        {
+          from: previous.startedAt,
+          to: previous.startedAt + previous.durationMS,
         },
-      },
+        now,
+      );
+    }
+
+    // Activate the buff FIRST so its speed window is live when we refresh
+    // windowed crop timing / AOE below.
+    gameClone.buffs = {
+      ...(gameClone.buffs ?? {}),
+      [buff]: { startedAt: now, durationMS: 1000 * 60 * 60 },
     };
+
+    // Crops accelerate via the Power Hour window itself: re-sync the Basic
+    // Scarecrow time-AOE to the new (Power Hour-boosted) ready time so a replant in the gap isn't denied the boost.
+    refreshBasicScarecrowTimeAOE(gameClone);
+
+    return gameClone;
   }
 
   return gameClone;

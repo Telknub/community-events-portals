@@ -55,7 +55,7 @@ export abstract class Preloader extends Phaser.Scene {
 
       this.load.image(
         "seasonal-tileset",
-        `${CONFIG.PROTECTED_IMAGE_URL}/world/seasonal-map-extruded.png?t=1`,
+        `${CONFIG.PROTECTED_IMAGE_URL}/world/seasonal-map-extruded.png?t=3`,
       );
 
       this.load.image(
@@ -73,15 +73,12 @@ export abstract class Preloader extends Phaser.Scene {
         `${CONFIG.PROTECTED_IMAGE_URL}/world/easter-map-extruded.png`,
       );
 
-      this.load.image(
-        "holidays_island_tileset",
-        `world/holiday_island_assets/holidays_island_tileset.png`,
-      );
-
       this.load.image("speech_bubble", "world/speech_bubble.png");
       this.load.image("alert", SUNNYSIDE.icons.expression_alerted);
       this.load.image("label", "world/label.png");
       this.load.image("brown_label", "world/brown_label.png");
+      this.load.image("gold_label", "world/gold_label.png");
+      this.load.image("vibrant_label", "world/vibrant_label.png");
       this.load.image("hammer", SUNNYSIDE.icons.hammer);
       this.load.image("disc", SUNNYSIDE.icons.disc);
       this.load.image("gift_icon", "world/gift.png");
@@ -115,6 +112,7 @@ export abstract class Preloader extends Phaser.Scene {
       this.load.image("heart", SUNNYSIDE.icons.heart);
       this.load.image("sad", SUNNYSIDE.icons.sad);
       this.load.image("happy", SUNNYSIDE.icons.happy);
+      this.load.image("delivery_icon", "world/delivery_ready.webp");
 
       this.load.spritesheet("silhouette", "world/silhouette.webp", {
         frameWidth: 14,
@@ -132,7 +130,7 @@ export abstract class Preloader extends Phaser.Scene {
         // this.scene.start("ExternalScene");
       });
     } catch (error) {
-      errorLogger(error);
+      errorLogger(error as Error);
     }
   }
 }

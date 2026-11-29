@@ -3,11 +3,15 @@ import { Modal } from "components/ui/Modal";
 import { OuterPanel } from "components/ui/Panel";
 import { CloseButtonPanel } from "features/game/components/CloseablePanel";
 import { NPC_WEARABLES } from "lib/npcs";
-import React, { useState } from "react";
+import React, { useContext, useState } from "react";
 import { LandscapingDecorations } from "./LandscapingDecorations";
 import { BuyBiomes } from "./BuyBiomes";
 import { ITEM_DETAILS } from "features/game/types/images";
-import { useGame } from "features/game/GameProvider";
+import { useSelector } from "@xstate/react";
+import { Context } from "features/game/GameProvider";
+import type { MachineState } from "features/game/lib/gameMachine";
+
+const _islandType = (state: MachineState) => state.context.state.island.type;
 
 interface Props {
   show: boolean;
@@ -15,25 +19,39 @@ interface Props {
 }
 
 export const CraftDecorationsModal: React.FC<Props> = ({ show, onHide }) => {
-  const [tab, setTab] = useState<number>(0);
+  const { gameService } = useContext(Context);
+  type Tab = "landscaping" | "biomes";
+  const islandType = useSelector(gameService, _islandType);
 
-  const { gameState } = useGame();
+  const [tab, setTab] = useState<Tab>("landscaping");
 
   return (
-    <Modal show={show} onHide={onHide}>
+    <Modal show={show} onHide={onHide} size="lg">
       <CloseButtonPanel
         currentTab={tab}
         setCurrentTab={setTab}
         tabs={[
-          { icon: SUNNYSIDE.decorations.bush, name: "Landscaping" },
-          { icon: ITEM_DETAILS["Basic Biome"].image, name: "Biomes" },
+          {
+            id: "landscaping",
+            icon: SUNNYSIDE.decorations.bush,
+            name: "Landscaping",
+          },
+          ...(islandType !== "basic"
+            ? [
+                {
+                  id: "biomes" as Tab,
+                  icon: ITEM_DETAILS["Basic Biome"].image,
+                  name: "Biomes",
+                },
+              ]
+            : []),
         ]}
         onClose={onHide}
         bumpkinParts={NPC_WEARABLES.grimtooth}
         container={OuterPanel}
       >
-        {tab === 0 && <LandscapingDecorations onClose={onHide} />}
-        {tab === 1 && <BuyBiomes onClose={onHide} />}
+        {tab === "landscaping" && <LandscapingDecorations onClose={onHide} />}
+        {tab === "biomes" && <BuyBiomes onClose={onHide} />}
       </CloseButtonPanel>
     </Modal>
   );

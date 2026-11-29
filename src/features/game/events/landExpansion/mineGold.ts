@@ -1,166 +1,142 @@
 import Decimal from "decimal.js-light";
-import { canMine } from "features/game/lib/resourceNodes";
 import {
-  Position,
   isWithinAOE,
+  type Position,
 } from "features/game/expansion/placeable/lib/collisionDetection";
 import {
-  isTemporaryCollectibleActive,
-  isCollectibleBuilt,
-} from "features/game/lib/collectibleBuilt";
-import { GOLD_RECOVERY_TIME } from "features/game/lib/constants";
-import { FACTION_ITEMS } from "features/game/lib/factions";
-import { getBudYieldBoosts } from "features/game/lib/getBudYieldBoosts";
-import { isWearableActive } from "features/game/lib/wearables";
-import { trackFarmActivity } from "features/game/types/farmActivity";
-import { COLLECTIBLES_DIMENSIONS } from "features/game/types/craftables";
-import {
-  AOE,
-  BoostName,
-  CriticalHitName,
-  GameState,
-  Rock,
-} from "features/game/types/game";
-import { RESOURCE_DIMENSIONS } from "features/game/types/resources";
-import { produce } from "immer";
-import cloneDeep from "lodash.clonedeep";
-import { updateBoostUsed } from "features/game/types/updateBoostUsed";
-import {
-  canUseYieldBoostAOE,
   isCollectibleOnFarm,
+  canUseYieldBoostAOE,
+  getRockCycleStartedAt,
   setAOELastUsed,
 } from "features/game/lib/aoe";
-import { prngChance } from "lib/prng";
+import { isCollectibleBuilt } from "features/game/lib/collectibleBuilt";
+import { GOLD_RECOVERY_TIME } from "features/game/lib/constants";
+import { FACTION_ITEMS } from "features/game/lib/factions";
+import { getSkillLevel, SKILL_RANKS } from "features/game/types/bumpkinSkills";
+import { getBudYieldBoosts } from "features/game/lib/getBudYieldBoosts";
+import { hasRequiredIslandExpansion } from "features/game/lib/hasRequiredIslandExpansion";
+import { isWearableActive } from "features/game/lib/wearables";
 import { KNOWN_IDS } from "features/game/types";
+import { COLLECTIBLES_DIMENSIONS } from "features/game/types/craftables";
+import { trackFarmActivity } from "features/game/types/farmActivity";
+import type { GameState, BoostName, Rock, AOE } from "features/game/types/game";
+import { RESOURCE_DIMENSIONS } from "features/game/types/resources";
+import { updateBoostUsed } from "features/game/types/updateBoostUsed";
+import { produce } from "immer";
+import { prngChance } from "lib/prng";
+import cloneDeep from "lodash.clonedeep";
+import { canMine } from "features/game/lib/resourceNodes";
 
-export type LandExpansionMineGoldAction = {
+export type LandExpansionGoldMineAction = {
   type: "goldRock.mined";
   index: string;
 };
 
-type Options = {
-  state: Readonly<GameState>;
-  action: LandExpansionMineGoldAction;
+type PrngArgs = {
   farmId: number;
-  createdAt?: number;
+  itemId: number;
+  counter: number;
 };
-
-export enum EVENT_ERRORS {
-  NO_PICKAXES = "No iron pickaxes left",
-  NO_GOLD = "No gold",
-  STILL_RECOVERING = "Gold is still recovering",
-  EXPANSION_HAS_NO_GOLD = "Expansion has no gold",
-  NO_EXPANSION = "Expansion does not exist",
-  NO_BUMPKIN = "You do not have a Bumpkin",
-}
 
 type GetMinedAtArgs = {
   createdAt: number;
   game: GameState;
-  farmId: number;
-  itemId: number;
-  counter: number;
+  prngArgs?: PrngArgs;
 };
 
-const getBoostedTime = ({
+/**
+ * Single source of truth for gold recovery boosts. Used by both getMinedAt (game) and UI.
+ * When prngArgs is omitted, PRNG-dependent branches (e.g. Pickaxe Shark instant) are skipped.
+ */
+export function getGoldRecoveryTimeForDisplay({
   game,
-  farmId,
-  itemId,
-  counter,
+  prngArgs,
 }: {
   game: GameState;
-  farmId: number;
-  itemId: number;
-  counter: number;
+  prngArgs?: PrngArgs;
 }): {
-  boostedTime: number;
-  boostsUsed: BoostName[];
-} => {
+  baseTimeMs: number;
+  recoveryTimeMs: number;
+  boostsUsed: { name: BoostName; value: string }[];
+} {
+  const baseTimeMs = GOLD_RECOVERY_TIME * 1000;
   let totalSeconds = GOLD_RECOVERY_TIME;
-  const boostsUsed: BoostName[] = [];
+  const boostsUsed: { name: BoostName; value: string }[] = [];
+
+  // The temporary gold boosts (totems, Ore Hourglass, Mole Shrine) are
+  // retroactive speed-rate windows (see boostWindows), so they're excluded from
+  // the baked recovery here — what remains is the permanent-boost-only base
+  // duration. The Pickaxe Shark PRNG-instant early-return is a PERMANENT boost
+  // and stays unconditional.
 
   if (
     isWearableActive({ name: "Pickaxe Shark", game }) &&
+    prngArgs &&
     prngChance({
-      farmId,
-      itemId,
-      counter,
+      ...prngArgs,
       chance: 10,
       criticalHitName: "Pickaxe Shark",
     })
   ) {
     return {
-      boostedTime: GOLD_RECOVERY_TIME * 1000,
-      boostsUsed: ["Pickaxe Shark"],
+      baseTimeMs,
+      recoveryTimeMs: 0,
+      boostsUsed: [{ name: "Pickaxe Shark", value: "Instant" }],
     };
-  }
-
-  const superTotemActive = isTemporaryCollectibleActive({
-    name: "Super Totem",
-    game,
-  });
-  const timeWarpTotemActive = isTemporaryCollectibleActive({
-    name: "Time Warp Totem",
-    game,
-  });
-  if (superTotemActive || timeWarpTotemActive) {
-    totalSeconds = totalSeconds * 0.5;
-    if (superTotemActive) boostsUsed.push("Super Totem");
-    else if (timeWarpTotemActive) boostsUsed.push("Time Warp Totem");
-  }
-
-  if (isTemporaryCollectibleActive({ name: "Ore Hourglass", game })) {
-    totalSeconds = totalSeconds * 0.5;
-    boostsUsed.push("Ore Hourglass");
-  }
-
-  if (isTemporaryCollectibleActive({ name: "Mole Shrine", game })) {
-    totalSeconds = totalSeconds * 0.75;
-    boostsUsed.push("Mole Shrine");
   }
 
   if (isWearableActive({ name: "Pickaxe Shark", game })) {
     totalSeconds = totalSeconds * 0.85;
-    boostsUsed.push("Pickaxe Shark");
+    boostsUsed.push({ name: "Pickaxe Shark", value: "x0.85" });
   }
 
-  if (game.bumpkin.skills["Midas Sprint"]) {
-    totalSeconds = totalSeconds * 0.9;
-    boostsUsed.push("Midas Sprint");
+  const midasSprintLevel = getSkillLevel(game.bumpkin.skills, "Midas Sprint");
+  if (midasSprintLevel) {
+    const v = SKILL_RANKS["Midas Sprint"].ranks[midasSprintLevel - 1];
+    totalSeconds = totalSeconds * v;
+    boostsUsed.push({ name: "Midas Sprint", value: `x${v}` });
   }
 
-  if (game.bumpkin.skills["Midas Rush"]) {
-    totalSeconds = totalSeconds * 0.8;
-    boostsUsed.push("Midas Rush");
+  const midasRushLevel = getSkillLevel(game.bumpkin.skills, "Midas Rush");
+  if (midasRushLevel) {
+    const v = SKILL_RANKS["Midas Rush"].ranks[midasRushLevel - 1];
+    totalSeconds = totalSeconds * v;
+    boostsUsed.push({ name: "Midas Rush", value: `x${v}` });
   }
 
-  const buff = GOLD_RECOVERY_TIME - totalSeconds;
-
-  return { boostedTime: buff * 1000, boostsUsed };
-};
+  return {
+    baseTimeMs,
+    recoveryTimeMs: totalSeconds * 1000,
+    boostsUsed,
+  };
+}
 
 /**
- * Set a mined in the past to make it replenish faster
+ * The mine time to persist, plus the base recovery duration.
+ *
+ * Speed-rate model: store the REAL mine time and a `baseDurationMs` carrying only
+ * the permanent boosts; the temporary boosts are derived live from
+ * windows. Uses getGoldRecoveryTimeForDisplay for boost logic.
  */
-export function getMinedAt({
-  createdAt,
-  game,
-  farmId,
-  itemId,
-  counter,
-}: GetMinedAtArgs): {
+export function getMinedAt({ createdAt, game, prngArgs }: GetMinedAtArgs): {
   time: number;
-  boostsUsed: BoostName[];
+  baseDurationMs: number;
+  boostsUsed: { name: BoostName; value: string }[];
 } {
-  const { boostedTime, boostsUsed } = getBoostedTime({
+  const { recoveryTimeMs, boostsUsed } = getGoldRecoveryTimeForDisplay({
     game,
-    farmId,
-    itemId,
-    counter,
+    prngArgs,
   });
 
-  return { time: createdAt - boostedTime, boostsUsed };
+  return { time: createdAt, baseDurationMs: recoveryTimeMs, boostsUsed };
 }
+
+type Options = {
+  state: Readonly<GameState>;
+  action: LandExpansionGoldMineAction;
+  createdAt: number;
+  farmId: number;
+};
 
 /**
  * Sets the drop amount for the NEXT mine event on the rock
@@ -169,13 +145,21 @@ export function getGoldDropAmount({
   game,
   rock,
   createdAt,
-  criticalDropGenerator = () => false,
+  farmId,
+  itemId,
+  counter,
 }: {
   game: GameState;
   rock: Rock;
   createdAt: number;
-  criticalDropGenerator?: (name: CriticalHitName) => boolean;
-}): { amount: Decimal; boostsUsed: BoostName[]; aoe: AOE } {
+  farmId: number;
+  itemId: number;
+  counter: number;
+}): {
+  amount: Decimal;
+  boostsUsed: { name: BoostName; value: string }[];
+  aoe: AOE;
+} {
   const {
     inventory,
     bumpkin: { skills },
@@ -185,37 +169,47 @@ export function getGoldDropAmount({
   const updatedAoe = cloneDeep(aoe);
 
   let amount = 1;
-  const boostsUsed: BoostName[] = [];
+  const boostsUsed: { name: BoostName; value: string }[] = [];
   if (inventory["Gold Rush"]) {
     amount += 0.5;
-    boostsUsed.push("Gold Rush");
+    boostsUsed.push({ name: "Gold Rush", value: "+0.5" });
   }
 
-  if (skills["Golden Touch"]) {
-    amount += 0.5;
-    boostsUsed.push("Golden Touch");
+  const goldenTouchLevel = getSkillLevel(skills, "Golden Touch");
+  if (goldenTouchLevel) {
+    const v = SKILL_RANKS["Golden Touch"].ranks[goldenTouchLevel - 1];
+    amount += v;
+    boostsUsed.push({ name: "Golden Touch", value: `+${v}` });
   }
 
-  if (criticalDropGenerator("Native")) {
+  if (
+    prngChance({
+      farmId,
+      itemId,
+      counter,
+      chance: 20,
+      criticalHitName: "Native",
+    })
+  ) {
     amount += 1;
+    boostsUsed.push({ name: "Native", value: "+1" });
   }
 
   if (isCollectibleBuilt({ name: "Nugget", game })) {
     amount += 0.25;
-    boostsUsed.push("Nugget");
+    boostsUsed.push({ name: "Nugget", value: "+0.25" });
   }
 
   if (isCollectibleBuilt({ name: "Gilded Swordfish", game })) {
     amount += 0.1;
-    boostsUsed.push("Gilded Swordfish");
+    boostsUsed.push({ name: "Gilded Swordfish", value: "+0.1" });
   }
 
   if (isCollectibleBuilt({ name: "Gold Beetle", game })) {
     amount += 0.1;
-    boostsUsed.push("Gold Beetle");
+    boostsUsed.push({ name: "Gold Beetle", value: "+0.1" });
   }
 
-  // If within Emerald Turtle AOE: +0.5
   if (
     isCollectibleOnFarm({ name: "Emerald Turtle", game }) &&
     rock &&
@@ -249,15 +243,14 @@ export function getGoldDropAmount({
         updatedAoe,
         "Emerald Turtle",
         { dx, dy },
-        GOLD_RECOVERY_TIME * 1000 - (rock?.stone?.boostedTime ?? 0),
-        createdAt,
+        getRockCycleStartedAt(rock),
       );
 
       if (canUseAoe) {
         setAOELastUsed(updatedAoe, "Emerald Turtle", { dx, dy }, createdAt);
         amount += 0.5;
       }
-      boostsUsed.push("Emerald Turtle");
+      boostsUsed.push({ name: "Emerald Turtle", value: "+0.5" });
     }
   }
 
@@ -271,24 +264,31 @@ export function getGoldDropAmount({
     })
   ) {
     amount += 0.25;
-    boostsUsed.push(FACTION_ITEMS[factionName].secondaryTool);
+    boostsUsed.push({
+      name: FACTION_ITEMS[factionName].secondaryTool,
+      value: "+0.25",
+    });
   }
 
   const { yieldBoost, budUsed } = getBudYieldBoosts(buds, "Gold");
   amount += yieldBoost;
-  if (budUsed) boostsUsed.push(budUsed);
+  if (budUsed)
+    boostsUsed.push({ name: budUsed, value: `+${yieldBoost.toString()}` });
 
-  if (game.island.type === "volcano") {
+  if (hasRequiredIslandExpansion(game.island.type, "volcano")) {
     amount += 0.1;
+    boostsUsed.push({ name: "Volcano Bonus", value: "+0.1" });
   }
 
   const multiplier = rock.multiplier ?? 1;
   amount *= multiplier;
   if (rock.tier === 2) {
     amount += 0.5;
+    boostsUsed.push({ name: "Tier 2 Bonus", value: "+0.5" });
   }
   if (rock.tier === 3) {
     amount += 2.5;
+    boostsUsed.push({ name: "Tier 3 Bonus", value: "+2.5" });
   }
 
   return {
@@ -301,37 +301,47 @@ export function getGoldDropAmount({
 export function mineGold({
   state,
   action,
-  createdAt = Date.now(),
+  createdAt,
   farmId,
 }: Options): GameState {
   return produce(state, (stateCopy) => {
-    const { bumpkin } = stateCopy;
-
+    const { gold, bumpkin, inventory } = stateCopy;
     const { index } = action;
+
     if (!bumpkin) {
-      throw new Error(EVENT_ERRORS.NO_BUMPKIN);
+      throw new Error("You do not have a Bumpkin");
     }
 
-    const goldRock = stateCopy.gold[index];
+    const goldRock = gold[index];
 
     if (!goldRock) {
-      throw new Error("No gold rock found.");
+      throw new Error("No gold");
     }
 
     if (goldRock.x === undefined && goldRock.y === undefined) {
       throw new Error("Gold rock is not placed");
     }
 
-    if (!canMine(goldRock, "Gold Rock", createdAt)) {
-      throw new Error(EVENT_ERRORS.STILL_RECOVERING);
+    if (
+      !canMine(goldRock, goldRock.name ?? "Gold Rock", stateCopy, createdAt)
+    ) {
+      throw new Error("Gold is still recovering");
     }
 
-    const toolAmount = stateCopy.inventory["Iron Pickaxe"] || new Decimal(0);
+    const toolAmount = inventory["Iron Pickaxe"] || new Decimal(0);
     const requiredToolAmount = goldRock.multiplier ?? 1;
 
     if (toolAmount.lessThan(requiredToolAmount)) {
-      throw new Error(EVENT_ERRORS.NO_PICKAXES);
+      throw new Error("No pickaxes left");
     }
+    const goldRockName = goldRock.name ?? "Gold Rock";
+    const counter = stateCopy.farmActivity[`${goldRockName} Mined`] ?? 0;
+    const itemId = KNOWN_IDS[goldRockName];
+    const prngObject = {
+      farmId,
+      itemId,
+      counter,
+    };
     const {
       amount: goldMined,
       aoe,
@@ -346,35 +356,37 @@ export function mineGold({
           game: stateCopy,
           rock: goldRock,
           createdAt,
-          criticalDropGenerator: (name) =>
-            !!(goldRock.stone.criticalHit?.[name] ?? 0),
+          ...prngObject,
         });
 
     stateCopy.aoe = aoe;
 
-    const amountInInventory = stateCopy.inventory.Gold || new Decimal(0);
-    const goldRockName = goldRock.name ?? "Gold Rock";
-    const counter = stateCopy.farmActivity[`${goldRockName} Mined`] ?? 0;
-    const itemId = KNOWN_IDS[goldRockName];
+    const amountInInventory = inventory.Gold || new Decimal(0);
 
-    const { time: minedAt, boostsUsed: minedAtBoostsUsed } = getMinedAt({
+    const {
+      time,
+      baseDurationMs,
+      boostsUsed: minedAtBoostsUsed,
+    } = getMinedAt({
       createdAt,
       game: stateCopy,
-      farmId,
-      itemId,
-      counter,
-    });
-    const { boostedTime, boostsUsed: boostedTimeBoostsUsed } = getBoostedTime({
-      game: stateCopy,
-      farmId,
-      itemId,
-      counter,
+      prngArgs: prngObject,
     });
 
-    goldRock.stone = {
-      minedAt,
-      boostedTime,
-    };
+    const { boostsUsed: boostedTimeBoostsUsed } = getGoldRecoveryTimeForDisplay(
+      {
+        game: stateCopy,
+        prngArgs: prngObject,
+      },
+    );
+
+    goldRock.stone = { minedAt: time, cycleStartedAt: createdAt };
+    // Speed-rate model: real minedAt + permanent-only baseDurationMs. Temporary
+    // boosts are derived live from windows, so there's no baked discount; keep
+    // boostedTime at 0.
+    goldRock.stone.baseDurationMs = baseDurationMs;
+    goldRock.stone.boostedTime = 0;
+
     stateCopy.farmActivity = trackFarmActivity(
       "Gold Mined",
       stateCopy.farmActivity,
@@ -386,9 +398,8 @@ export function mineGold({
       stateCopy.farmActivity,
     );
 
-    stateCopy.inventory["Iron Pickaxe"] = toolAmount.sub(requiredToolAmount);
-    stateCopy.inventory.Gold = amountInInventory.add(goldMined);
-    delete goldRock.stone.amount;
+    inventory["Iron Pickaxe"] = toolAmount.sub(requiredToolAmount);
+    inventory.Gold = amountInInventory.add(goldMined);
 
     stateCopy.boostsUsedAt = updateBoostUsed({
       game: stateCopy,
@@ -399,6 +410,9 @@ export function mineGold({
       ],
       createdAt,
     });
+
+    delete goldRock.stone.amount;
+    delete goldRock.stone.criticalHit;
 
     return stateCopy;
   });

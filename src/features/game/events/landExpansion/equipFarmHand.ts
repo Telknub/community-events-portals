@@ -1,6 +1,8 @@
+import { refreshBeehivesOnRateChange } from "features/game/lib/updateBeehives";
 import { assertEquipment } from "./equip";
-import { Equipped } from "features/game/types/bumpkin";
-import { GameState } from "features/game/types/game";
+import type { Equipped } from "features/game/types/bumpkin";
+import type { GameState } from "features/game/types/game";
+import { populateSaltFarm } from "features/game/types/salt";
 import { produce } from "immer";
 
 export type EquipFarmHandAction = {
@@ -20,7 +22,7 @@ export function equipFarmhand({
   action,
   createdAt = Date.now(),
 }: Options): GameState {
-  return produce(state, (game) => {
+  const gameAfter = produce(state, (game) => {
     const bumpkin = game.farmHands.bumpkins[action.id];
 
     if (bumpkin === undefined) {
@@ -35,6 +37,14 @@ export function equipFarmhand({
 
     bumpkin.equipped = action.equipment;
 
+    populateSaltFarm({ gameBefore: state, gameAfter: game, now: createdAt });
+
     return game;
+  });
+
+  return refreshBeehivesOnRateChange({
+    gameBefore: state,
+    gameAfter,
+    createdAt,
   });
 }

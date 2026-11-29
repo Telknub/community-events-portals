@@ -1,6 +1,7 @@
 import jwt_decode from "jwt-decode";
 import { wallet } from "lib/blockchain/wallet";
 import { CONFIG } from "lib/config";
+import { fetchWithRetry } from "lib/fetchWithRetry";
 import { ERRORS } from "lib/errors";
 
 type Request = {
@@ -12,7 +13,7 @@ type Request = {
 const API_URL = CONFIG.API_URL;
 
 export async function loginRequest(request: Request) {
-  const response = await window.fetch(`${API_URL}/login`, {
+  const response = await fetchWithRetry(`${API_URL}/login`, {
     method: "POST",
     headers: {
       "content-type": "application/json;charset=UTF-8",
@@ -70,6 +71,12 @@ export type Token = {
     verified?: boolean;
   };
   farmId?: number;
+  /** SSO provider this session was issued for (e.g. "google"). Absent for wallet sessions. */
+  provider?: string;
+  sub?: string;
+  email?: string;
+  /** JWT "issued at" (epoch seconds) — usable as a proxy for "last signed in on this device". */
+  iat?: number;
 };
 
 export function decodeToken(token: string): Token {
@@ -91,7 +98,7 @@ export function decodeToken(token: string): Token {
 const TOKEN_BUFFER_MS = 1000 * 60 * 60 * 4;
 
 export function hasValidSession(): boolean {
-  const address = wallet.getAccount();
+  const address = wallet.getConnection();
   const session = getSession(address as string);
 
   if (session) {

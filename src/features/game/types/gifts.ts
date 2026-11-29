@@ -1,7 +1,7 @@
-import { NPCName } from "lib/npcs";
-import { BB_TO_GEM_RATIO, InventoryItemName, Wardrobe } from "./game";
-import { FlowerName } from "./flowers";
-import { RecipeCollectibleName } from "../lib/crafting";
+import type { NPCName } from "lib/npcs";
+import { BB_TO_GEM_RATIO, type InventoryItemName, type Wardrobe } from "./game";
+import type { FlowerName } from "./flowers";
+import type { RecipeCollectibleName } from "../lib/crafting";
 
 type GiftPoints = Partial<Record<FlowerName, number>>;
 
@@ -257,13 +257,19 @@ export const BUMPKIN_GIFTS: Partial<Record<NPCName, BumpkinGifts>> = {
         wearables: {},
         recipe: "Crimsteel",
       },
+      {
+        friendshipPoints: 470,
+        items: { "Treasure Key": 1 },
+        coins: 960,
+        wearables: {},
+        recipe: "Crude Doll",
+      },
     ],
     repeats: {
       friendshipPoints: 150,
       items: { "Treasure Key": 1 },
       coins: 960,
       wearables: {},
-      recipe: "Crude Doll",
     },
   },
   bert: {

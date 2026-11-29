@@ -1,47 +1,47 @@
 import Decimal from "decimal.js-light";
 
 import {
-  CropName,
+  type CropName,
   CROPS,
-  GreenHouseCropName,
+  type GreenHouseCropName,
   isAdvancedCrop,
   isBasicCrop,
 } from "../../types/crops";
-import {
+import type {
   AOE,
   BoostName,
   Buildings,
-  Bumpkin,
-  Collectibles,
   CropPlot,
   GameState,
-  Inventory,
   InventoryItemName,
   IslandType,
 } from "../../types/game";
+import { COLLECTIBLES_DIMENSIONS } from "features/game/types/craftables";
+import { isCollectibleBuilt } from "features/game/lib/collectibleBuilt";
 import {
-  COLLECTIBLES_DIMENSIONS,
-  getKeys,
-} from "features/game/types/craftables";
+  computeReadyAt,
+  getCropPlotBoostWindows,
+} from "features/game/lib/boostWindows";
 import {
-  isTemporaryCollectibleActive,
-  isCollectibleBuilt,
-} from "features/game/lib/collectibleBuilt";
-import { SEASONAL_SEEDS, SeedName, SEEDS } from "features/game/types/seeds";
+  SEASONAL_SEEDS,
+  type SeedName,
+  SEEDS,
+} from "features/game/types/seeds";
+import {
+  CHAPTER_CROP_WEEK_SEED,
+  hasChapterCropWeekAccess,
+} from "features/game/types/chapterCropWeek";
 import {
   isWithinAOE,
-  Position,
+  type Position,
 } from "features/game/expansion/placeable/lib/collisionDetection";
-import { isSummerCrop, isAutumnCrop } from "./harvest";
 import { getBudSpeedBoosts } from "features/game/lib/getBudSpeedBoosts";
 
 import { isWearableActive } from "features/game/lib/wearables";
-import { isGreenhouseCrop } from "./plantGreenhouse";
 import { produce } from "immer";
 import {
-  CalendarEventName,
+  type CalendarEventName,
   getActiveCalendarEvent,
-  getActiveGuardian,
 } from "features/game/types/calendar";
 import { RESOURCE_DIMENSIONS } from "features/game/types/resources";
 import {
@@ -51,12 +51,16 @@ import {
 } from "features/game/lib/aoe";
 import cloneDeep from "lodash.clonedeep";
 import { updateBoostUsed } from "features/game/types/updateBoostUsed";
-import { getObjectEntries } from "features/game/expansion/lib/utils";
+import { getObjectEntries } from "lib/object";
 import {
-  FarmActivityName,
+  type FarmActivityName,
   trackFarmActivity,
 } from "features/game/types/farmActivity";
-import { isBuffActive } from "features/game/types/buffs";
+import { SKILL_RANKS, getSkillLevel } from "features/game/types/bumpkinSkills";
+import { isAutumnCrop, isSummerCrop } from "./harvest";
+import { getKeys } from "lib/object";
+import { mfTrack } from "lib/moonforgeAnalytics";
+import { isPlotFrozen } from "features/game/lib/weatherGreatFreeze";
 
 export type LandExpansionPlantAction = {
   type: "seed.planted";
@@ -82,16 +86,20 @@ type IsPlotFertile = {
 };
 
 // First 15 plots do not need water
-const INITIAL_SUPPORTED_PLOTS = (island: IslandType) =>
+export const INITIAL_SUPPORTED_PLOTS = (island: IslandType) =>
   island !== "basic" ? 18 : 17;
 
 // Each well can support an additional 8 plots
 const WELL_PLOT_SUPPORT = 8;
 
 function isCropDestroyed({ id, game }: { id: string; game: GameState }) {
-  // Sort oldest to newest
-  const crops = getKeys(game.crops).sort((a, b) =>
-    game.crops[b].createdAt > game.crops[a].createdAt ? -1 : 1,
+  // Sort oldest to newest. Plots revealed together often share a createdAt, so
+  // ties must compare as equal: the old `? -1 : 1` comparator was inconsistent
+  // and each JS engine broke ties differently, so the client (e.g. Firefox)
+  // and the server (Node) disagreed on which plots were destroyed. Returning 0
+  // keeps the sort stable, which matches what V8 already produced.
+  const crops = getKeys(game.crops).sort(
+    (a, b) => game.crops[a].createdAt - game.crops[b].createdAt,
   );
   const cropsToRemove = crops.slice(0, Math.floor(crops.length / 2));
 
@@ -112,15 +120,16 @@ export const getSupportedPlots = ({
   island: IslandType;
 }) => {
   let plots = INITIAL_SUPPORTED_PLOTS(island);
-  const hasWell = (buildings["Water Well"]?.length ?? 0) > 0;
+  const hasPlacedWell =
+    buildings["Water Well"]?.some((w) => !!w.coordinates) ?? false;
   let effectiveWellLevel = wellLevel;
 
   if (upgradeReadyAt && upgradeReadyAt > createdAt) {
     effectiveWellLevel -= 1;
   }
 
-  if (!hasWell) return plots;
-  if (effectiveWellLevel >= 4) return 99;
+  if (!hasPlacedWell) return plots;
+  if (effectiveWellLevel >= 4) return Infinity;
 
   plots =
     effectiveWellLevel * WELL_PLOT_SUPPORT + INITIAL_SUPPORTED_PLOTS(island);
@@ -136,7 +145,6 @@ export function isPlotFertile({
   createdAt = Date.now(),
   island,
 }: IsPlotFertile): boolean {
-  // get the well count
   const cropsWellCanWater = getSupportedPlots({
     wellLevel,
     buildings,
@@ -156,10 +164,15 @@ export function isPlotFertile({
 export function getAffectedWeather({
   id,
   game,
+  createdAt,
 }: {
   id: string;
   game: GameState;
+  createdAt: number;
 }): CalendarEventName | undefined {
+  // Weather Great Freeze: the plots the server picked stay locked.
+  if (isPlotFrozen({ game, id, now: createdAt })) return "greatFreeze";
+
   const weather = getActiveCalendarEvent({ calendar: game.calendar });
 
   if (
@@ -198,16 +211,15 @@ export function getCropTime({
 }: {
   game: GameState;
   crop: CropName | GreenHouseCropName;
-}): { multiplier: number; boostsUsed: BoostName[] } {
+}): { multiplier: number; boostsUsed: { name: BoostName; value: string }[] } {
   let multiplier = 1;
-  const boostsUsed: BoostName[] = [];
-
+  const boostsUsed: { name: BoostName; value: string }[] = [];
   const { inventory, buds = {}, bumpkin } = game;
   const skills = bumpkin?.skills ?? {};
 
   if (inventory["Seed Specialist"]?.gte(1)) {
     multiplier = multiplier * 0.9;
-    boostsUsed.push("Seed Specialist");
+    boostsUsed.push({ name: "Seed Specialist", value: "x0.9" });
   }
 
   // Scarecrow: 15% reduction
@@ -216,68 +228,35 @@ export function getCropTime({
   const hasKuebiko = isCollectibleBuilt({ name: "Kuebiko", game });
   if (hasNancy || hasScarecrow || hasKuebiko) {
     multiplier = multiplier * 0.85;
-    if (hasKuebiko) boostsUsed.push("Kuebiko");
-    else if (hasScarecrow) boostsUsed.push("Scarecrow");
-    else if (hasNancy) boostsUsed.push("Nancy");
+    if (hasKuebiko) boostsUsed.push({ name: "Kuebiko", value: "x0.85" });
+    else if (hasScarecrow)
+      boostsUsed.push({ name: "Scarecrow", value: "x0.85" });
+    else if (hasNancy) boostsUsed.push({ name: "Nancy", value: "x0.85" });
   }
 
   //If lunar calendar: 10% reduction
   if (isCollectibleBuilt({ name: "Lunar Calendar", game })) {
     multiplier = multiplier * 0.9;
-    boostsUsed.push("Lunar Calendar");
+    boostsUsed.push({ name: "Lunar Calendar", value: "x0.9" });
   }
 
-  const hasSuperTotem = isTemporaryCollectibleActive({
-    name: "Super Totem",
-    game,
-  });
-  const hasTimeWarpTotem = isTemporaryCollectibleActive({
-    name: "Time Warp Totem",
-    game,
-  });
-  if (hasSuperTotem || hasTimeWarpTotem) {
-    multiplier = multiplier * 0.5;
-    if (hasSuperTotem) boostsUsed.push("Super Totem");
-    else if (hasTimeWarpTotem) boostsUsed.push("Time Warp Totem");
-  }
+  // Totems (Super & Time Warp) and Harvest Hourglass are retroactive speed-rate
+  // windows (see boostWindows) for BOTH crop consumers — plot crops and
+  // greenhouse crops — so they're excluded from the baked time here. Not recorded
+  // in boostsUsed; their contribution is derived over the grow.
 
-  if (isTemporaryCollectibleActive({ name: "Harvest Hourglass", game })) {
-    multiplier = multiplier * 0.75;
-    boostsUsed.push("Harvest Hourglass");
-  }
-
-  if (skills["Green Thumb"] && !isGreenhouseCrop(crop)) {
-    multiplier = multiplier * 0.95;
-    boostsUsed.push("Green Thumb");
-  }
-
-  if (skills["Strong Roots"] && isAdvancedCrop(crop)) {
-    multiplier = multiplier * 0.9;
-    boostsUsed.push("Strong Roots");
-  }
-
-  if (
-    isSummerCrop(crop, game.season.season, SEASONAL_SEEDS) &&
-    !isGreenhouseCrop(crop) &&
-    isWearableActive({ name: "Solflare Aegis", game })
-  ) {
-    multiplier = multiplier * 0.5;
-    boostsUsed.push("Solflare Aegis");
-  }
-
-  if (
-    isAutumnCrop(crop, game.season.season, SEASONAL_SEEDS) &&
-    !isGreenhouseCrop(crop) &&
-    isWearableActive({ name: "Autumn's Embrace", game })
-  ) {
-    multiplier = multiplier * 0.5;
-    boostsUsed.push("Autumn's Embrace");
+  const strongRootsLevel = getSkillLevel(skills, "Strong Roots");
+  if (strongRootsLevel && isAdvancedCrop(crop)) {
+    const m = SKILL_RANKS["Strong Roots"].ranks[strongRootsLevel - 1];
+    multiplier = multiplier * m;
+    boostsUsed.push({ name: "Strong Roots", value: `x${m}` });
   }
 
   // Apply bud speed boosts
   const { speedBoost: budMultiplier, budUsed } = getBudSpeedBoosts(buds, crop);
   multiplier *= budMultiplier;
-  if (budUsed) boostsUsed.push(budUsed);
+  if (budUsed)
+    boostsUsed.push({ name: budUsed, value: `x${budMultiplier.toString()}` });
 
   return { multiplier, boostsUsed };
 }
@@ -299,13 +278,14 @@ export const getCropPlotTime = ({
 }: GetCropPlotTimeArgs): {
   time: number;
   aoe: AOE;
-  boostsUsed: BoostName[];
+  boostsUsed: { name: BoostName; value: string }[];
 } => {
   const { aoe } = game;
+  const skills = game.bumpkin.skills;
   const updatedAoe = cloneDeep(aoe);
 
   let seconds = CROPS[crop].harvestSeconds;
-  const boostsUsed: BoostName[] = [];
+  const boostsUsed: { name: BoostName; value: string }[] = [];
 
   const { multiplier: baseMultiplier, boostsUsed: baseBoostsUsed } =
     getCropTime({
@@ -319,26 +299,50 @@ export const getCropPlotTime = ({
     return { time: 0, aoe: updatedAoe, boostsUsed };
   }
 
-  if (isTemporaryCollectibleActive({ name: "Sparrow Shrine", game })) {
-    seconds = seconds * 0.75;
-    boostsUsed.push("Sparrow Shrine");
+  if (
+    isSummerCrop(crop, game.season.season, SEASONAL_SEEDS) &&
+    isWearableActive({ name: "Solflare Aegis", game })
+  ) {
+    seconds = seconds * 0.5;
+    boostsUsed.push({ name: "Solflare Aegis", value: "x0.5" });
   }
 
-  if (isBuffActive({ buff: "Power hour", game })) {
+  if (
+    isAutumnCrop(crop, game.season.season, SEASONAL_SEEDS) &&
+    isWearableActive({ name: "Autumn's Embrace", game })
+  ) {
     seconds = seconds * 0.5;
+    boostsUsed.push({ name: "Autumn's Embrace", value: "x0.5" });
   }
+
+  if (isWearableActive({ name: "Duende Hat", game })) {
+    seconds = seconds * 0.9;
+    boostsUsed.push({ name: "Duende Hat", value: "x0.9" });
+  }
+
+  const greenThumbLevel = getSkillLevel(skills, "Green Thumb");
+  if (greenThumbLevel) {
+    const m = SKILL_RANKS["Green Thumb"].ranks[greenThumbLevel - 1];
+    seconds = seconds * m;
+    boostsUsed.push({ name: "Green Thumb", value: `x${m}` });
+  }
+
+  // Sparrow Shrine and Power hour are retroactive speed-rate windows applied at
+  // read time (see boostWindows), so they aren't baked in here. They're
+  // intentionally NOT recorded in `boostsUsed` — a windowed boost's contribution
+  // is determined over the grow, not at plant time.
 
   if (
     crop === "Parsnip" &&
     isCollectibleBuilt({ name: "Mysterious Parsnip", game })
   ) {
     seconds = seconds * 0.5;
-    boostsUsed.push("Mysterious Parsnip");
+    boostsUsed.push({ name: "Mysterious Parsnip", value: "x0.5" });
   }
 
   if (crop === "Carrot" && isWearableActive({ name: "Carrot Amulet", game })) {
     seconds = seconds * 0.8;
-    boostsUsed.push("Carrot Amulet");
+    boostsUsed.push({ name: "Carrot Amulet", value: "x0.8" });
   }
 
   // If Cabbage Girl: 50% reduction
@@ -347,19 +351,19 @@ export const getCropPlotTime = ({
     isCollectibleBuilt({ name: "Cabbage Girl", game })
   ) {
     seconds = seconds * 0.5;
-    boostsUsed.push("Cabbage Girl");
+    boostsUsed.push({ name: "Cabbage Girl", value: "x0.5" });
   }
 
   // If Obie: 25% reduction
   if (crop === "Eggplant" && isCollectibleBuilt({ name: "Obie", game })) {
     seconds = seconds * 0.75;
-    boostsUsed.push("Obie");
+    boostsUsed.push({ name: "Obie", value: "x0.75" });
   }
 
   // If Kernaldo: 25% reduction
   if (crop === "Corn" && isCollectibleBuilt({ name: "Kernaldo", game })) {
     seconds = seconds * 0.75;
-    boostsUsed.push("Kernaldo");
+    boostsUsed.push({ name: "Kernaldo", value: "x0.75" });
   }
 
   if (
@@ -367,43 +371,33 @@ export const getCropPlotTime = ({
     isWearableActive({ name: "Red Pepper Onesie", game })
   ) {
     seconds = seconds * 0.75;
-    boostsUsed.push("Red Pepper Onesie");
+    boostsUsed.push({ name: "Red Pepper Onesie", value: "x0.75" });
   }
 
   if (isWearableActive({ name: "Broccoli Hat", game }) && crop === "Broccoli") {
     seconds = seconds * 0.5;
-    boostsUsed.push("Broccoli Hat");
+    boostsUsed.push({ name: "Broccoli Hat", value: "x0.5" });
   }
 
-  if (plot?.fertiliser?.name === "Rapid Root") {
-    seconds = seconds * 0.5;
-  }
+  // Rapid Root / Sproutroot Surprise are a windowed 2× speed boost for the crop
+  // (see getCropFertiliserWindows), so they aren't baked in here. (Sproutroot's
+  // +0.2 yield is separate.)
 
   if (
     crop === "Zucchini" &&
     isCollectibleBuilt({ name: "Giant Zucchini", game })
   ) {
     seconds = seconds * 0.5;
-    boostsUsed.push("Giant Zucchini");
+    boostsUsed.push({ name: "Giant Zucchini", value: "x0.5" });
   }
 
   if (isCollectibleBuilt({ name: "Giant Turnip", game }) && crop === "Turnip") {
     seconds = seconds * 0.5;
+    boostsUsed.push({ name: "Giant Turnip", value: "x0.5" });
   }
 
-  const isSunshower =
-    getActiveCalendarEvent({ calendar: game.calendar }) === "sunshower";
-
-  if (isSunshower) {
-    seconds = seconds * 0.5;
-    const { activeGuardian } = getActiveGuardian({
-      game,
-    });
-    if (activeGuardian) {
-      seconds = seconds * 0.5;
-      boostsUsed.push(activeGuardian);
-    }
-  }
+  // Sunshower is a windowed 2× (4× with a season Guardian) speed boost for plot
+  // crops (see boostWindows), so it isn't baked in here.
 
   // If within Basic Scarecrow AOE: 20% reduction
   // This must be at the end of the function as it relies on the seconds variable
@@ -447,67 +441,33 @@ export const getCropPlotTime = ({
       if (canUseAoe) {
         if (game.bumpkin.skills["Chonky Scarecrow"]) {
           seconds = seconds * 0.7;
-          boostsUsed.push("Chonky Scarecrow");
+          boostsUsed.push({ name: "Chonky Scarecrow", value: "x0.7" });
         } else {
           seconds = seconds * 0.8;
         }
+        // Under the speed-rate model the crop is ready when accrued work hits
+        // `seconds`, which the active windows reach sooner — so the AOE frees up
+        // at the windowed ready time, not the raw duration.
+        const aoeWaitTime =
+          computeReadyAt({
+            startedAt: createdAt,
+            baseDurationMs: seconds * 1000,
+            windows: getCropPlotBoostWindows(game),
+          }) - createdAt;
         setAOEAvailableAt(
           updatedAoe,
           "Basic Scarecrow",
           { dx, dy },
           createdAt,
-          seconds * 1000,
+          aoeWaitTime,
         );
       }
-      boostsUsed.push("Basic Scarecrow");
+      boostsUsed.push({ name: "Basic Scarecrow", value: "x0.8" });
     }
   }
 
   return { time: seconds, aoe: updatedAoe, boostsUsed };
 };
-
-type GetPlantedAtArgs = {
-  crop: CropName;
-  inventory: Inventory;
-  collectibles: Collectibles;
-  bumpkin: Bumpkin;
-  createdAt: number;
-  plot: CropPlot;
-  boostedTime: number;
-};
-
-function getBoostedTime({
-  crop,
-  boostedTime,
-}: {
-  crop: CropName;
-  boostedTime: number;
-}): number {
-  const cropTime = CROPS[crop].harvestSeconds;
-
-  const offset = cropTime - boostedTime;
-
-  return offset * 1000;
-}
-
-/**
- * Set a plantedAt in the past to make a crop grow faster
- */
-export function getPlantedAt({
-  crop,
-  createdAt,
-  boostedTime,
-}: GetPlantedAtArgs): number {
-  const offset = getBoostedTime({ crop, boostedTime });
-
-  return createdAt - offset;
-}
-
-export function isPlotCrop(
-  plant: GreenHouseCropName | CropName,
-): plant is CropName {
-  return (plant as CropName) in CROPS;
-}
 
 export function plantCropOnPlot({
   plotId,
@@ -527,9 +487,9 @@ export function plantCropOnPlot({
   updatedPlot: CropPlot;
   boostedTime: number;
   aoe: AOE;
-  boostsUsed: BoostName[];
+  boostsUsed: { name: BoostName; value: string }[];
 } {
-  const { inventory, collectibles, bumpkin, crops: plots } = game;
+  const { inventory, crops: plots } = game;
   const plot = plots[plotId];
   const seedCount = inventory[seedItem] || new Decimal(0);
 
@@ -558,6 +518,7 @@ export function plantCropOnPlot({
   const cropAffectedBy = getAffectedWeather({
     id: plotId,
     game,
+    createdAt,
   });
 
   if (!!cropAffectedBy && cropAffectedBy !== "insectPlague") {
@@ -591,16 +552,11 @@ export function plantCropOnPlot({
     ...plot,
     crop: {
       id: cropId,
-      plantedAt: getPlantedAt({
-        crop: cropName,
-        inventory,
-        collectibles,
-        bumpkin,
-        createdAt,
-        plot,
-        boostedTime,
-      }),
-      boostedTime: getBoostedTime({ crop: cropName, boostedTime }),
+      // True plant time — Sparrow Shrine speed-up is derived live from
+      // windows rather than baked in by back-dating plantedAt.
+      plantedAt: createdAt,
+      cycleStartedAt: createdAt,
+      baseDurationMs: boostedTime * 1000,
       name: cropName,
     },
   };
@@ -629,13 +585,22 @@ export function plant({
       throw new Error("Not a seed");
     }
 
-    if (
+    // The Chapter Crop Week seed is a limited-time event crop that is not tied
+    // to a season, so it is exempt from the seasonal availability check and is
+    // instead gated on the event window (admin testers get early access).
+    if (action.item === CHAPTER_CROP_WEEK_SEED) {
+      if (!hasChapterCropWeekAccess(stateCopy, createdAt)) {
+        throw new Error("Chapter Crop Week is not active");
+      }
+    } else if (
       !SEASONAL_SEEDS[stateCopy.season.season].includes(action.item as SeedName)
     ) {
       throw new Error("This seed is not available in this season");
     }
 
-    const cropName = action.item.split(" ")[0] as CropName;
+    // Derive the crop from the seed definition rather than the seed's first
+    // word so multi-word crops (e.g. "Crystal Leaf Seed") resolve correctly.
+    const cropName = SEEDS[action.item as SeedName].yield as CropName;
     const cropId = action.cropId || crypto.randomUUID().slice(0, 8);
 
     const { updatedPlot, aoe, boostsUsed } = plantCropOnPlot({
@@ -655,6 +620,8 @@ export function plant({
       boostNames: boostsUsed,
       createdAt,
     });
+
+    mfTrack("crop_planted", { crop_type: cropName });
 
     return stateCopy;
   });

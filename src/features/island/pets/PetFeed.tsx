@@ -1,5 +1,7 @@
 import React, { useContext } from "react";
 import { useSelector } from "@xstate/react";
+import { useNow } from "lib/utils/hooks/useNow";
+import { PRE_ACTION_TICK_MS } from "features/game/lib/timerDisplay";
 import { SUNNYSIDE } from "assets/sunnyside";
 import { Label } from "components/ui/Label";
 import { InnerPanel } from "components/ui/Panel";
@@ -9,17 +11,21 @@ import {
   getPetEnergy,
   getPetExperience,
   getPetFoodRequests,
+  getRequiredFeedAmount,
 } from "features/game/events/pets/feedPet";
 import { Context } from "features/game/GameProvider";
-import { MachineState } from "features/game/lib/gameMachine";
-import { CookableName } from "features/game/types/consumables";
-import { ITEM_DETAILS } from "features/game/types/images";
+import type { MachineState } from "features/game/lib/gameMachine";
+import type { CookableName } from "features/game/types/consumables";
+import {
+  ITEM_DETAILS,
+  getTranslatedItemName,
+} from "features/game/types/images";
 import {
   getPetLevel,
   getPetRequestXP,
   isPetNFT,
-  Pet,
-  PetNFT,
+  type Pet,
+  type PetNFT,
 } from "features/game/types/pets";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 
@@ -37,20 +43,26 @@ type Props = {
 const _game = (state: MachineState) => state.context.state;
 
 export const PetFeed: React.FC<Props> = ({ data, onFeed, onResetClick }) => {
+  // The Hound Shrine's +100 XP only applies while the shrine is active, so the
+  // food XP preview needs a live clock - a mount snapshot would keep promising
+  // the bonus after it lapsed. One tick a minute is enough for a boost that
+  // flips at most a few times a day.
+  const now = useNow({ live: true, intervalMs: PRE_ACTION_TICK_MS });
   const { gameService } = useContext(Context);
   const { t } = useAppTranslation();
 
   const game = useSelector(gameService, _game);
 
+  const requiredFeedAmount = getRequiredFeedAmount(game);
+
   const { level } = getPetLevel(data.experience);
   const foodRequests = getPetFoodRequests(data, level);
-  const lastFedAt = data.requests.fedAt;
-  const todayDate = new Date().toISOString().split("T")[0];
-  const lastFedAtDate = new Date(lastFedAt ?? 0).toISOString().split("T")[0];
-  const fedToday = lastFedAtDate === todayDate;
+
+  const isFoodRequested = (food: CookableName) => foodRequests.includes(food);
+
   const sortedFoodRequests = [...data.requests.food].sort((a, b) => {
-    const aIsRequested = foodRequests.includes(a);
-    const bIsRequested = foodRequests.includes(b);
+    const aIsRequested = isFoodRequested(a);
+    const bIsRequested = isFoodRequested(b);
 
     // If both are requested or both are not requested, maintain original order
     if (aIsRequested === bIsRequested) {
@@ -62,18 +74,24 @@ export const PetFeed: React.FC<Props> = ({ data, onFeed, onResetClick }) => {
   });
 
   const getRequestDetails = (food: CookableName) => {
-    const isRequested = foodRequests.includes(food);
+    const isRequested = isFoodRequested(food);
+    // `foodFed` is reset with each day's requests and is the only check the
+    // feed event applies, so it decides whether this request is complete. The
+    // `fedAt` timestamp can sit on the previous UTC day for a feed saved just
+    // after the rollover, which would otherwise re-enable a refused button.
     const isComplete =
-      isRequested && fedToday && data.requests.foodFed?.includes(food);
+      isRequested && (data.requests.foodFed?.includes(food) ?? false);
 
     const baseFoodXp = getPetRequestXP(food);
-    const foodXp = getPetExperience({
+    const { experience: foodXp } = getPetExperience({
       basePetXP: baseFoodXp,
       game,
       petLevel: level,
       petData: data,
+      food,
+      now,
     });
-    const petEnergy = getPetEnergy({
+    const { energy: petEnergy } = getPetEnergy({
       game,
       petLevel: level,
       basePetEnergy: baseFoodXp,
@@ -117,7 +135,7 @@ export const PetFeed: React.FC<Props> = ({ data, onFeed, onResetClick }) => {
           {t("pets.resetRequests")}
         </p>
       </div>
-      <div className="flex flex-col gap-1 max-h-[250px] overflow-y-auto scrollable">
+      <div className="flex flex-col gap-1 max-h-[300px] overflow-y-auto scrollable">
         {sortedFoodRequests.map((food) => {
           const foodAvailable = (
             game.inventory[food] ?? new Decimal(0)
@@ -142,17 +160,20 @@ export const PetFeed: React.FC<Props> = ({ data, onFeed, onResetClick }) => {
                       ? t("pets.upcomingRequest", {
                           level: getPetUnlockLevel(data, level, food),
                         })
-                      : food}
+                      : getTranslatedItemName(food)}
                   </p>
-                  {isRequested && (
-                    <p
-                      className={classNames("text-xxs", {
-                        "text-red-600": foodAvailable === 0,
-                      })}
-                    >
-                      {t("count.available", { count: foodAvailable })}
-                    </p>
-                  )}
+                  {isRequested &&
+                    (requiredFeedAmount === 0 ? (
+                      <p className="text-xxs">{t("free")}</p>
+                    ) : (
+                      <p
+                        className={classNames("text-xxs", {
+                          "text-red-600": foodAvailable === 0,
+                        })}
+                      >
+                        {t("count.available", { count: foodAvailable })}
+                      </p>
+                    ))}
                 </div>
                 <div>
                   <div className="flex flex-row gap-1">
@@ -174,7 +195,11 @@ export const PetFeed: React.FC<Props> = ({ data, onFeed, onResetClick }) => {
               </InnerPanel>
               <Button
                 className="flex-shrink-0 px-2 mr-0.5 w-[77px]"
-                disabled={isComplete || foodAvailable === 0 || !isRequested}
+                disabled={
+                  isComplete ||
+                  foodAvailable < requiredFeedAmount ||
+                  !isRequested
+                }
                 onClick={() => isRequested && onFeed(food)}
               >
                 {isComplete ? (

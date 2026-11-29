@@ -1,12 +1,99 @@
+import { assertBuildingNotDisabled } from "features/game/lib/weatherTornado";
 import Decimal from "decimal.js-light";
+import { getSkillLevel, SKILL_RANKS } from "features/game/types/bumpkinSkills";
 import {
-  getAnimalLevel,
+  getAnimalReadyAt,
+  getClaimedExperience,
+  getNextClaimLevel,
+  getPendingClaims,
   makeAnimalBuildingKey,
 } from "features/game/lib/animals";
 import { isCollectibleBuilt } from "features/game/lib/collectibleBuilt";
-import { AnimalLevel, ANIMALS, AnimalType } from "features/game/types/animals";
-import { GameState, LoveAnimalItem } from "features/game/types/game";
+import {
+  type AnimalLevel,
+  ANIMALS,
+  type AnimalType,
+} from "features/game/types/animals";
+import type {
+  Animal,
+  GameState,
+  LoveAnimalItem,
+} from "features/game/types/game";
 import { produce } from "immer";
+
+/**
+ * Earliest timestamp at which this animal's current sleep cycle would
+ * permit `loveAnimal`. Mirrors the two throw-gates below: both
+ * `asleepAt + period` and `lovedAt + period` must have elapsed, where
+ * `period = (readyAt - asleepAt) / 3`. Callers should still check
+ * `t < readyAt` — once the animal is awake the cycle is over
+ * and no further love applies. The returned value can therefore be
+ * `>= readyAt` when no slot remains in this cycle (e.g. both slots
+ * already used); the caller decides how to render that.
+ *
+ * `readyAt` is the animal's live wake time (`getAnimalReadyAt`), which under the
+ * speed-rate model moves as a shrine is placed or expires. The cadence is thus
+ * thirds of the PROJECTED sleep, not thirds of the remaining work: a shrine
+ * running out mid-sleep pushes a nearly-open love slot back out. Deliberate —
+ * the alternative (work-based thirds) drifts away from the wall-clock rhythm
+ * players actually schedule around. Required rather than defaulted so every
+ * caller has to decide where its wake time comes from.
+ */
+export function getNextLoveAvailableAt(
+  animal: Animal,
+  readyAt: number,
+): number {
+  const third = (readyAt - animal.asleepAt) / 3;
+  const next = Math.max(animal.asleepAt + third, animal.lovedAt + third);
+
+  // Both slots spent: nothing opens before waking, even if the wake time has
+  // since moved later (a later wake stretches the third past the last love).
+  return getLovesThisSleep(animal) >= MAX_LOVES_PER_SLEEP
+    ? Math.max(next, readyAt)
+    : next;
+}
+
+const MAX_LOVES_PER_SLEEP = 2;
+
+/**
+ * Loves spent in the current sleep. A love at or before `asleepAt` belongs to an
+ * earlier sleep — no love lands on the start of one, the first slot opens a third
+ * in, but a cycle-completing love can be claimed in the same millisecond.
+ * `lovedAt` and `asleepAt` shift together on a building lift, so the comparison
+ * holds across one. An animal loved this sleep before the count existed has had
+ * at least one.
+ */
+export function getLovesThisSleep(animal: Animal): number {
+  if (animal.lovedAt <= animal.asleepAt) return 0;
+
+  return animal.lovesThisSleep ?? 1;
+}
+
+/**
+ * Boolean form of {@link getNextLoveAvailableAt}: has the love window opened by `now`?
+ * `<=` (not `<`) so love is accepted at exactly the boundary timestamp — matches
+ * the original `loveAnimal` reducer's `if (createdAt < boundary) throw` semantics
+ * (rejects strictly before, accepts at equality).
+ */
+export function isAnimalNeedingLove(
+  animal: Animal,
+  now: number,
+  readyAt: number,
+): boolean {
+  return getNextLoveAvailableAt(animal, readyAt) <= now;
+}
+
+/**
+ * UI/action affordance form: the love window has opened and the animal is
+ * still asleep. Once the animal wakes, feeding becomes the next required action.
+ */
+export function isAnimalReadyForLove(
+  animal: Animal,
+  now: number,
+  readyAt: number,
+): boolean {
+  return now < readyAt && isAnimalNeedingLove(animal, now, readyAt);
+}
 
 export type LoveAnimalAction = {
   type: "animal.loved";
@@ -28,22 +115,27 @@ export function loveAnimal({
 }: Options): GameState {
   return produce(state, (copy) => {
     const { buildingRequired } = ANIMALS[action.animal];
+    assertBuildingNotDisabled({
+      game: copy,
+      name: buildingRequired,
+      now: createdAt,
+    });
+
     const buildingKey = makeAnimalBuildingKey(buildingRequired);
     const animal = copy[buildingKey].animals[action.id];
 
-    if (createdAt > animal.awakeAt) {
+    const readyAt = getAnimalReadyAt(animal, copy);
+
+    if (createdAt > readyAt) {
       throw new Error("The animal is not sleeping");
     }
 
-    // You can love an animal twice in a night
-    const loveAnimalPeriod = (animal.awakeAt - animal.asleepAt) / 3;
-
-    if (createdAt < animal.asleepAt + loveAnimalPeriod) {
-      throw new Error("The animal has not been sleeping for more than 8 hours");
-    }
-
-    if (createdAt < animal.lovedAt + loveAnimalPeriod) {
-      throw new Error("The animal was loved in the last 8 hours");
+    // You can love an animal twice in a night — see getNextLoveAvailableAt.
+    if (
+      getLovesThisSleep(animal) >= MAX_LOVES_PER_SLEEP ||
+      !isAnimalNeedingLove(animal, createdAt, readyAt)
+    ) {
+      throw new Error("The animal cannot be loved yet");
     }
 
     if (animal.item !== action.item) {
@@ -54,23 +146,24 @@ export function loveAnimal({
       throw new Error(`Missing item, ${action.item}`);
     }
 
-    const level = getAnimalLevel(animal.experience, animal.type);
-
     const { animalXP } = getAnimalXP({
       name: action.item,
       state: copy,
       animal: action.animal,
     });
 
+    // Pin the claimed mark first, so a level the pet crosses is banked.
+    animal.claimedExperience = getClaimedExperience(animal);
     animal.experience += animalXP;
+    animal.lovesThisSleep = getLovesThisSleep(animal) + 1;
     animal.lovedAt = createdAt;
 
-    animal.item = getAnimalItem(
-      getAnimalLevel(animal.experience, action.animal),
-      Math.random,
-    );
+    animal.item = getAnimalItem(getNextClaimLevel(animal), Math.random);
 
-    if (level !== getAnimalLevel(animal.experience, animal.type)) {
+    // Same as feeding: a level-up, or at max level a completed XP cycle, means
+    // the animal wakes with produce rather than a wrapped-around bar. A sick
+    // animal stays sick: only a cure makes it ready again.
+    if (animal.state !== "sick" && getPendingClaims(animal) > 0) {
       animal.state = "ready";
     }
 
@@ -182,9 +275,20 @@ export function getAnimalXP({
   let animalXP = ITEM_XP[name];
   let multiplier = 1;
 
-  if (state.bumpkin.skills["Heartwarming Instruments"]) {
-    multiplier += 0.5;
+  const heartwarmingInstrumentsLevel = getSkillLevel(
+    state.bumpkin.skills,
+    "Heartwarming Instruments",
+  );
+  if (heartwarmingInstrumentsLevel) {
+    multiplier +=
+      SKILL_RANKS["Heartwarming Instruments"].ranks[
+        heartwarmingInstrumentsLevel - 1
+      ];
   }
+
+  // Multipliers first, then flat bonuses, so Heartwarming Instruments does
+  // not scale the Baby Cow / Spa Sheep bonus.
+  animalXP *= multiplier;
 
   if (
     animal === "Cow" &&
@@ -193,7 +297,12 @@ export function getAnimalXP({
     animalXP += 10;
   }
 
-  animalXP *= multiplier;
+  if (
+    animal === "Sheep" &&
+    isCollectibleBuilt({ name: "Spa Sheep", game: state })
+  ) {
+    animalXP += 5;
+  }
 
   return { animalXP };
 }

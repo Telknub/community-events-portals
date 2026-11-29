@@ -11,10 +11,20 @@ import windsOfChangeBanner from "assets/decorations/banners/winds-of-change_bann
 import greatBloomBanner from "assets/decorations/banners/great_bloom_banner.png";
 import betterTogetherBanner from "assets/decorations/banners/better_together_banner.webp";
 import pawPrintsBanner from "assets/decorations/banners/paw_prints_banner.webp";
-import { BeachBountyChapterArtefact } from "./treasure";
-import { getKeys } from "./decorations";
-import { ChapterFish } from "./fishing";
-import { getObjectEntries } from "../expansion/lib/utils";
+import crabChapterBanner from "assets/decorations/banners/crap_chapter_banner.webp";
+import saltAwakeningBanner from "assets/decorations/banners/salt_awakening_banner.webp";
+import ascensionAgeBanner from "assets/decorations/banners/ascension_banner.webp";
+import caveDwellersBanner from "assets/decorations/banners/cave_dwellers_banner.webp";
+// chapter dashboard logos
+import crabsAndTrapsLogo from "assets/brand/crabs_and_traps.png";
+import saltAwakeningLogo from "assets/brand/salt_awakening.png";
+import ascensionAgeLogo from "assets/brand/ascension_age.png";
+import caveDwellersLogo from "assets/brand/cave_dwellers.png";
+import type { BeachBountyChapterArtefact } from "./treasure";
+import { getKeys } from "lib/object";
+import type { ChapterFish } from "./fishing";
+import { getObjectEntries } from "lib/object";
+import { CONFIG } from "lib/config";
 
 export type ChapterName =
   | "Solar Flare"
@@ -28,9 +38,32 @@ export type ChapterName =
   | "Winds of Change"
   | "Great Bloom"
   | "Better Together"
-  | "Paw Prints";
+  | "Paw Prints"
+  | "Crabs and Traps"
+  | "Salt Awakening"
+  | "Ascension Age"
+  | "Cave Dwellers";
 
-type ChapterDates = { startDate: Date; endDate: Date };
+export const CHAPTER_ORDER: Record<ChapterName, number> = {
+  "Solar Flare": 1,
+  "Dawn Breaker": 2,
+  "Witches' Eve": 3,
+  "Catch the Kraken": 4,
+  "Spring Blossom": 5,
+  "Clash of Factions": 6,
+  "Pharaoh's Treasure": 7,
+  "Bull Run": 8,
+  "Winds of Change": 9,
+  "Great Bloom": 10,
+  "Better Together": 11,
+  "Paw Prints": 12,
+  "Crabs and Traps": 13,
+  "Salt Awakening": 14,
+  "Ascension Age": 15,
+  "Cave Dwellers": 16,
+};
+
+type ChapterDates = { startDate: Date; endDate: Date; tasksBegin?: Date };
 
 export const CHAPTERS: Record<ChapterName, ChapterDates> = {
   "Solar Flare": {
@@ -81,6 +114,26 @@ export const CHAPTERS: Record<ChapterName, ChapterDates> = {
     startDate: new Date("2025-11-03T00:00:00.000Z"),
     endDate: new Date("3000-02-02T00:00:00.000Z"),
   },
+  "Crabs and Traps": {
+    startDate: new Date("2026-02-02T00:00:00.000Z"),
+    endDate: new Date("2026-05-04T00:00:00.000Z"),
+    tasksBegin: new Date("2026-02-09T00:00:00.000Z"), // Visual only
+  },
+  "Salt Awakening": {
+    startDate: new Date("2026-05-04T00:00:00.000Z"),
+    tasksBegin: new Date("2026-05-11T00:00:00.000Z"), // Visual only
+    endDate: new Date("2026-08-03T00:00:00.000Z"),
+  },
+  "Ascension Age": {
+    startDate: new Date("2026-08-03T00:00:00.000Z"),
+    tasksBegin: new Date("2026-08-10T00:00:00.000Z"), // Visual only
+    endDate: new Date("2026-11-02T00:00:00.000Z"),
+  },
+  "Cave Dwellers": {
+    startDate: new Date("2026-11-02T00:00:00.000Z"),
+    tasksBegin: new Date("2026-11-09T00:00:00.000Z"), // Visual only
+    endDate: new Date("2027-02-01T00:00:00.000Z"),
+  },
 };
 
 export type ChapterTicket =
@@ -95,7 +148,18 @@ export type ChapterTicket =
   | "Timeshard"
   | "Geniseed"
   | "Bracelet"
-  | "Pet Cookie";
+  | "Pet Cookie"
+  | "Floater"
+  | "Salt Rock"
+  | "Shiny Feather"
+  | "Duende Cap";
+
+export type ChapterRaffleTicket =
+  | "Paw Prints Raffle Ticket"
+  | "Crabs and Traps Raffle Ticket"
+  | "Salt Awakening Raffle Ticket"
+  | "Ascension Age Raffle Ticket"
+  | "Cave Dwellers Raffle Ticket";
 
 export type ChapterBanner = `${ChapterName} Banner`;
 
@@ -112,6 +176,10 @@ export const CHAPTER_BANNERS: Record<ChapterBanner, ChapterName> = {
   "Great Bloom Banner": "Great Bloom",
   "Better Together Banner": "Better Together",
   "Paw Prints Banner": "Paw Prints",
+  "Crabs and Traps Banner": "Crabs and Traps",
+  "Salt Awakening Banner": "Salt Awakening",
+  "Ascension Age Banner": "Ascension Age",
+  "Cave Dwellers Banner": "Cave Dwellers",
 };
 
 export const CHAPTER_TICKET_NAME: Record<ChapterName, ChapterTicket> = {
@@ -127,6 +195,32 @@ export const CHAPTER_TICKET_NAME: Record<ChapterName, ChapterTicket> = {
   "Great Bloom": "Geniseed",
   "Better Together": "Bracelet",
   "Paw Prints": "Pet Cookie",
+  "Crabs and Traps": "Floater",
+  "Salt Awakening": "Salt Rock",
+  "Ascension Age": "Shiny Feather",
+  "Cave Dwellers": "Duende Cap",
+};
+
+export const CHAPTER_RAFFLE_TICKET_NAME: Record<
+  ChapterName,
+  ChapterRaffleTicket | undefined
+> = {
+  "Solar Flare": undefined,
+  "Dawn Breaker": undefined,
+  "Witches' Eve": undefined,
+  "Catch the Kraken": undefined,
+  "Spring Blossom": undefined,
+  "Clash of Factions": undefined,
+  "Pharaoh's Treasure": undefined,
+  "Bull Run": undefined,
+  "Winds of Change": undefined,
+  "Great Bloom": undefined,
+  "Better Together": undefined,
+  "Paw Prints": "Paw Prints Raffle Ticket",
+  "Crabs and Traps": "Crabs and Traps Raffle Ticket",
+  "Salt Awakening": "Salt Awakening Raffle Ticket",
+  "Ascension Age": "Ascension Age Raffle Ticket",
+  "Cave Dwellers": "Cave Dwellers Raffle Ticket",
 };
 
 export const CHAPTER_ARTEFACT_NAME: Record<
@@ -145,6 +239,10 @@ export const CHAPTER_ARTEFACT_NAME: Record<
   "Great Bloom": "Broken Pillar",
   "Better Together": "Coprolite",
   "Paw Prints": "Moon Crystal",
+  "Crabs and Traps": "Ammonite Shell",
+  "Salt Awakening": "Salt Dino Egg",
+  "Ascension Age": "Otter Pebble",
+  "Cave Dwellers": "Clover Coin",
 };
 
 export const CHAPTER_MARVEL_FISH: Record<ChapterName, ChapterFish> = {
@@ -160,6 +258,10 @@ export const CHAPTER_MARVEL_FISH: Record<ChapterName, ChapterFish> = {
   "Great Bloom": "Pink Dolphin",
   "Better Together": "Poseidon",
   "Paw Prints": "Super Star",
+  "Crabs and Traps": "Giant Isopod",
+  "Salt Awakening": "Deep Sea Pig",
+  "Ascension Age": "Seahorse Dad",
+  "Cave Dwellers": "Manatee",
 };
 
 export function getChapterMarvelFish(now: number): ChapterFish {
@@ -179,6 +281,10 @@ export function getCurrentChapter(now: number): ChapterName {
   });
 
   if (!currentChapter) {
+    if (CONFIG.PORTAL_APP) {
+      return "Ascension Age";
+    }
+
     throw new Error("No Chapter found");
   }
 
@@ -189,6 +295,20 @@ export function getChapterTicket(now: number): ChapterTicket {
   const currentChapter = getCurrentChapter(now);
 
   return CHAPTER_TICKET_NAME[currentChapter];
+}
+
+export function getChapterRaffleTicket(
+  now: number = Date.now(),
+): ChapterRaffleTicket {
+  const currentChapter = getCurrentChapter(now);
+
+  const ticket = CHAPTER_RAFFLE_TICKET_NAME[currentChapter];
+
+  if (!ticket) {
+    throw new Error("No raffle ticket found");
+  }
+
+  return ticket;
 }
 
 export function getChapterArtefact(now: number) {
@@ -225,22 +345,55 @@ export function getChapterByBanner(banner: ChapterBanner): ChapterName {
   return CHAPTER_BANNERS[banner];
 }
 
+export const CHAPTER_BANNER_IMAGES: Record<ChapterBanner, string> = {
+  "Solar Flare Banner": solarFlareBanner,
+  "Dawn Breaker Banner": dawnBreakerBanner,
+  "Witches' Eve Banner": witchesEveBanner,
+  "Catch the Kraken Banner": catchTheKrakenBanner,
+  "Spring Blossom Banner": springBlossomBanner,
+  "Clash of Factions Banner": clashOfFactionsBanner,
+  "Pharaoh's Treasure Banner": pharaohsTreasureBanner,
+  "Bull Run Banner": bullsRunBanner,
+  "Winds of Change Banner": windsOfChangeBanner,
+  "Great Bloom Banner": greatBloomBanner,
+  "Better Together Banner": betterTogetherBanner,
+  "Paw Prints Banner": pawPrintsBanner,
+  "Crabs and Traps Banner": crabChapterBanner,
+  "Salt Awakening Banner": saltAwakeningBanner,
+  "Ascension Age Banner": ascensionAgeBanner,
+  "Cave Dwellers Banner": caveDwellersBanner,
+};
+
 export function getChapterBannerImage(now: number) {
-  const banners: Record<ChapterBanner, string> = {
-    "Solar Flare Banner": solarFlareBanner,
-    "Dawn Breaker Banner": dawnBreakerBanner,
-    "Witches' Eve Banner": witchesEveBanner,
-    "Catch the Kraken Banner": catchTheKrakenBanner,
-    "Spring Blossom Banner": springBlossomBanner,
-    "Clash of Factions Banner": clashOfFactionsBanner,
-    "Pharaoh's Treasure Banner": pharaohsTreasureBanner,
-    "Bull Run Banner": bullsRunBanner,
-    "Winds of Change Banner": windsOfChangeBanner,
-    "Great Bloom Banner": greatBloomBanner,
-    "Better Together Banner": betterTogetherBanner,
-    "Paw Prints Banner": pawPrintsBanner,
-  };
-  return banners[getChapterBanner(now)];
+  return CHAPTER_BANNER_IMAGES[getChapterBanner(now)];
+}
+
+/**
+ * Chapter Dashboard header logo for each chapter. Keyed by every chapter, so
+ * adding a new chapter fails to compile until it gets a logo (or an explicit
+ * `undefined`, for the chapters before the dashboard existed).
+ */
+export const CHAPTER_LOGOS: Record<ChapterName, string | undefined> = {
+  "Solar Flare": undefined,
+  "Dawn Breaker": undefined,
+  "Witches' Eve": undefined,
+  "Catch the Kraken": undefined,
+  "Spring Blossom": undefined,
+  "Clash of Factions": undefined,
+  "Pharaoh's Treasure": undefined,
+  "Bull Run": undefined,
+  "Winds of Change": undefined,
+  "Great Bloom": undefined,
+  "Better Together": undefined,
+  "Paw Prints": undefined,
+  "Crabs and Traps": crabsAndTrapsLogo,
+  "Salt Awakening": saltAwakeningLogo,
+  "Ascension Age": ascensionAgeLogo,
+  "Cave Dwellers": caveDwellersLogo,
+};
+
+export function getChapterLogo(now: number) {
+  return CHAPTER_LOGOS[getCurrentChapter(now)];
 }
 
 function getPreviousChapter(now: number): ChapterName {

@@ -7,14 +7,15 @@ import {
 import {
   EXPANSION_REQUIREMENTS,
   getLand,
-  Requirements,
+  getMissingResources,
+  SUNSTONE_MINES,
 } from "features/game/types/expansions";
-import { Airdrop, BoostName, GameState } from "features/game/types/game";
+import type { Airdrop, GameState } from "features/game/types/game";
 
-import { getKeys } from "features/game/types/craftables";
+import { getKeys } from "lib/object";
 import { pickEmptyPosition } from "features/game/expansion/placeable/lib/collisionDetection";
-import { isCollectibleBuilt } from "features/game/lib/collectibleBuilt";
-import { CropName } from "features/game/types/crops";
+import { reAnchorToIsland } from "features/game/expansion/lib/island";
+import type { CropName } from "features/game/types/crops";
 import { produce } from "immer";
 import {
   CRIMSTONE_RECOVERY_TIME,
@@ -24,11 +25,19 @@ import {
   TREE_RECOVERY_TIME,
 } from "features/game/lib/constants";
 import { OIL_RESERVE_RECOVERY_TIME } from "./drillOilReserve";
+import { getInitialOilLedger } from "./isCookingBuilding";
+import {
+  freshCropTimer,
+  freshFruitTimer,
+  freshOilTimer,
+  freshRockTimer,
+  freshTreeTimer,
+} from "features/game/lib/freshNodes";
 
 // Preloaded crops that will appear on plots when they reveal
 const EXPANSION_CROPS: Record<number, CropName> = {
   4: "Sunflower",
-  5: "Potato", // We need Potatos at expansion 5 for cooking
+  5: "Rhubarb", // Spring-available crop for early cooking tutorial
   6: "Pumpkin",
   7: "Carrot",
   8: "Cabbage",
@@ -47,23 +56,30 @@ type Options = {
   state: Readonly<GameState>;
   action: RevealLandAction;
   createdAt?: number;
-  farmId?: number;
-  promo?: string;
 };
 
-export function revealLand({
-  state,
-  action,
-  createdAt = Date.now(),
-  farmId = 0,
-  promo,
-}: Options) {
+/**
+ * Completes a pending land expansion by populating the game board with entities and computing rewards.
+ *
+ * Establishes all entities from the revealed land layout, updates inventory counts, resets resource recovery timers, and calculates expansion rewards. Repositions the mushroom island if present and adds a Fire Pit building upon the 5th expansion.
+ *
+ * @param state - The current game state
+ * @param createdAt - Timestamp for entity and structure creation; defaults to `Date.now()`
+ * @returns The updated game state with new entities and calculated rewards
+ * @throws When expansion construction is not active
+ * @throws When the land layout cannot be found
+ */
+export function revealLand({ state, createdAt = Date.now() }: Options) {
   return produce(state, (game) => {
     if (!game.expansionConstruction) {
       throw new Error("Land is not in construction");
     }
 
-    const land = getLand({ id: farmId, game });
+    // getLand returns null for layouts retired by the cap refactor (basic
+    // 10-23, spring 17-20). A pending construction for one of those rows would
+    // surface here — not expected, as those were UI-capped (basic 9 / spring 16)
+    // long ago and constructions are short-lived.
+    const land = getLand({ game });
     if (!land) {
       throw new Error("Land Does Not Exists");
     }
@@ -79,12 +95,22 @@ export function revealLand({
 
     delete game.expansionConstruction;
 
+    // The mushroom island shifts left with the new land edge — pull island
+    // mushrooms onto its current tiles so they aren't left stranded in the
+    // water. Mushrooms on the main land stay where they are.
+    if (game.mushrooms) {
+      game.mushrooms.mushrooms = reAnchorToIsland(
+        game.mushrooms.mushrooms,
+        landCount,
+      );
+    }
+
     // Add Trees
     land.trees?.forEach((coords) => {
       game.trees[randomUUID().slice(0, 8)] = {
         x: coords.x + origin.x,
         y: coords.y + origin.y,
-        wood: { choppedAt: 0 },
+        wood: freshTreeTimer(),
       };
     });
     inventory.Tree = (inventory.Tree || new Decimal(0)).add(land.trees.length);
@@ -94,7 +120,7 @@ export function revealLand({
       game.stones[randomUUID().slice(0, 8)] = {
         x: coords.x + origin.x,
         y: coords.y + origin.y,
-        stone: { minedAt: 0 },
+        stone: freshRockTimer("Stone Rock"),
       };
     });
     inventory["Stone Rock"] = (inventory["Stone Rock"] || new Decimal(0)).add(
@@ -106,7 +132,7 @@ export function revealLand({
       game.iron[randomUUID().slice(0, 8)] = {
         x: coords.x + origin.x,
         y: coords.y + origin.y,
-        stone: { minedAt: 0 },
+        stone: freshRockTimer("Iron Rock"),
       };
     });
     inventory["Iron Rock"] = (inventory["Iron Rock"] || new Decimal(0)).add(
@@ -118,7 +144,7 @@ export function revealLand({
       game.gold[randomUUID().slice(0, 8)] = {
         x: coords.x + origin.x,
         y: coords.y + origin.y,
-        stone: { minedAt: 0 },
+        stone: freshRockTimer("Gold Rock"),
       };
     });
     inventory["Gold Rock"] = (inventory["Gold Rock"] || new Decimal(0)).add(
@@ -130,7 +156,7 @@ export function revealLand({
       game.crimstones[randomUUID().slice(0, 8)] = {
         x: coords.x + origin.x,
         y: coords.y + origin.y,
-        stone: { minedAt: 0 },
+        stone: freshRockTimer("Crimstone Rock"),
         minesLeft: 5,
       };
     });
@@ -144,10 +170,7 @@ export function revealLand({
         createdAt: Date.now(),
         x: coords.x + origin.x,
         y: coords.y + origin.y,
-        crop: {
-          name: EXPANSION_CROPS[landCount] ?? "Sunflower",
-          plantedAt: 0,
-        },
+        crop: freshCropTimer(EXPANSION_CROPS[landCount] ?? "Sunflower"),
       };
     });
 
@@ -161,12 +184,7 @@ export function revealLand({
         createdAt: Date.now(),
         x: coords.x + origin.x,
         y: coords.y + origin.y,
-        fruit: {
-          harvestedAt: 0,
-          harvestsLeft: 3,
-          name: "Apple",
-          plantedAt: 0,
-        },
+        fruit: { ...freshFruitTimer("Apple"), harvestsLeft: 3 },
       };
     });
     inventory["Fruit Patch"] = (inventory["Fruit Patch"] || new Decimal(0)).add(
@@ -179,13 +197,30 @@ export function revealLand({
       game.sunstones[id] = {
         x: coords.x + origin.x,
         y: coords.y + origin.y,
-        stone: { minedAt: 0 },
-        minesLeft: 10,
+        stone: freshRockTimer("Sunstone Rock"),
+        minesLeft: SUNSTONE_MINES,
       };
     });
     inventory["Sunstone Rock"] = (
       inventory["Sunstone Rock"] || new Decimal(0)
     ).add(land.sunstones?.length ?? 0);
+
+    // Add Ascension Crystals (single-use nodes; placed by getAscensionLayout on
+    // the first N expansions of an ascension band — see getExpansionCrystalCount).
+    if (land.ascensionCrystals?.length) {
+      game.ascensionCrystals = game.ascensionCrystals ?? {};
+      land.ascensionCrystals.forEach((coords) => {
+        game.ascensionCrystals[randomUUID()] = {
+          x: coords.x + origin.x,
+          y: coords.y + origin.y,
+          stone: freshRockTimer("Ascension Crystal"),
+          minesLeft: 1,
+        };
+      });
+      inventory["Ascension Crystal"] = (
+        inventory["Ascension Crystal"] || new Decimal(0)
+      ).add(land.ascensionCrystals.length);
+    }
 
     // Add bee hives
     land.beehives?.forEach((coords) => {
@@ -222,9 +257,7 @@ export function revealLand({
         y: coords.y + origin.y,
         createdAt,
         drilled: 0,
-        oil: {
-          drilledAt: 0,
-        },
+        oil: freshOilTimer(),
       };
     });
     inventory["Oil Reserve"] = (inventory["Oil Reserve"] || new Decimal(0)).add(
@@ -244,7 +277,9 @@ export function revealLand({
       land.lavaPits?.length ?? 0,
     );
 
-    // Replenish all trees
+    // Replenish every tree, rock and oil reserve: back-date the start and
+    // leave no work, so it reads as ready whatever speed windows (e.g. a
+    // Flood's 0.5×) cover the look-back.
     game.trees = getKeys(game.trees).reduce<GameState["trees"]>((acc, id) => {
       return {
         ...acc,
@@ -255,6 +290,7 @@ export function revealLand({
             choppedAt:
               (game.trees[id].removedAt ?? createdAt) -
               TREE_RECOVERY_TIME * 1000,
+            baseDurationMs: 0,
           },
         },
       };
@@ -271,6 +307,7 @@ export function revealLand({
               minedAt:
                 (game.stones[id].removedAt ?? createdAt) -
                 STONE_RECOVERY_TIME * 1000,
+              baseDurationMs: 0,
             },
           },
         };
@@ -288,6 +325,7 @@ export function revealLand({
             minedAt:
               (game.iron[id].removedAt ?? createdAt) -
               IRON_RECOVERY_TIME * 1000,
+            baseDurationMs: 0,
           },
         },
       };
@@ -303,6 +341,7 @@ export function revealLand({
             minedAt:
               (game.gold[id].removedAt ?? createdAt) -
               GOLD_RECOVERY_TIME * 1000,
+            baseDurationMs: 0,
           },
         },
       };
@@ -319,6 +358,7 @@ export function revealLand({
               minedAt:
                 (game.crimstones[id].removedAt ?? createdAt) -
                 CRIMSTONE_RECOVERY_TIME * 1000,
+              baseDurationMs: 0,
             },
           },
         };
@@ -338,6 +378,7 @@ export function revealLand({
             drilledAt:
               (game.oilReserves[id].removedAt ?? createdAt) -
               OIL_RESERVE_RECOVERY_TIME * 1000,
+            baseDurationMs: 0,
           },
         },
       };
@@ -352,6 +393,7 @@ export function revealLand({
           createdAt,
           id: "123",
           readyAt: createdAt,
+          ...getInitialOilLedger("Fire Pit", createdAt),
         },
       ];
     }
@@ -366,38 +408,18 @@ export function revealLand({
   });
 }
 
-export const expansionRequirements = ({
-  game,
-}: {
-  game: GameState;
-}): { requirements: Requirements | undefined; boostsUsed: BoostName[] } => {
-  const level = (game.inventory["Basic Land"]?.toNumber() ?? 0) + 1;
-
-  const boostsUsed: BoostName[] = [];
-
-  const requirements = EXPANSION_REQUIREMENTS[game.island.type][level];
-
-  if (!requirements) {
-    return { requirements: undefined, boostsUsed };
-  }
-
-  let resources = requirements.resources;
-
-  // Half resource costs
-  if (isCollectibleBuilt({ name: "Grinx's Hammer", game })) {
-    resources = getKeys(resources).reduce(
-      (acc, key) => ({
-        ...acc,
-        [key]: key === "Gem" ? resources[key] : (resources[key] ?? 0) / 2,
-      }),
-      {},
-    );
-    boostsUsed.push("Grinx's Hammer");
-  }
-
-  return { requirements: { ...requirements, resources }, boostsUsed };
-};
-
+/**
+ * Generates airdrops for expansion milestones, refunds for returning players, and missing resource compensation.
+ *
+ * Grants milestone rewards at specific expansion counts on basic islands. On spring and desert islands,
+ * provides refunds if the player previously expanded further on a different island. Computes and grants
+ * any resources the player is missing based on the current expansion level, accounting for resources
+ * already promised but not yet collected.
+ *
+ * @param game - The game state to evaluate
+ * @param createdAt - The timestamp for created airdrops
+ * @returns An array of airdrops granted by this expansion
+ */
 export function getRewards({
   game,
   createdAt,
@@ -420,6 +442,9 @@ export function getRewards({
         items: {
           "Time Warp Totem": 1,
           Gem: 20,
+          // Two of the stretch expansion's three mines - the third Pickaxe
+          // is bought, keeping the coins -> Axe -> Wood -> tool loop taught
+          Pickaxe: 2,
         },
         message: "Woohoo, you discovered a gift!",
         sfl: 0,
@@ -447,7 +472,11 @@ export function getRewards({
     airdrops = [
       ...airdrops,
       {
-        ...blockBuckAirdrop,
+        createdAt,
+        items: {},
+        sfl: 0.1,
+        coins: 0,
+        wearables: {},
         coordinates: { x: -7, y: -3 },
         id: "expansion-seven-airdrop",
       },
@@ -550,6 +579,49 @@ export function getRewards({
         },
       ];
     }
+  }
+
+  // Shared back-pay reconciliation (also used by the ascension reward chest):
+  // expected-vs-owned per-tier, minus what an un-collected missing-resources
+  // airdrop already promises, crediting depleted sunstones / mined crystals.
+  const missingNodes = getMissingResources({
+    game,
+    expansion: expansions.toNumber(),
+  });
+
+  const hasMissing = getKeys(missingNodes).some(
+    (key) => (missingNodes[key] ?? 0) > 0,
+  );
+  if (hasMissing) {
+    const expansionBoundaries = {
+      x: EXPANSION_ORIGINS[expansions.toNumber() - 1].x - LAND_SIZE / 2,
+      y: EXPANSION_ORIGINS[expansions.toNumber() - 1].y + LAND_SIZE / 2,
+      width: LAND_SIZE,
+      height: LAND_SIZE,
+    };
+
+    const position = pickEmptyPosition({
+      gameState: game,
+      bounding: expansionBoundaries,
+    });
+
+    airdrops = [
+      ...airdrops,
+      {
+        createdAt,
+        id: `missing-resources-${expansions.toNumber()}`,
+        // getMissingResources already returns only positive shortfalls.
+        items: { ...missingNodes },
+        sfl: 0,
+        coins: 0,
+        wearables: {},
+        message: "Congratulations, you found some bonus resources!",
+        coordinates: position && {
+          x: position.x,
+          y: position.y,
+        },
+      },
+    ];
   }
 
   return airdrops;

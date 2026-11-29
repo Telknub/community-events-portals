@@ -1,7 +1,13 @@
-import { GameState, OilReserve } from "features/game/types/game";
+import type { GameState, OilReserve } from "features/game/types/game";
 import Decimal from "decimal.js-light";
 import { produce } from "immer";
-import { Coordinates } from "features/game/expansion/components/MapPlacement";
+import type { Coordinates } from "features/game/expansion/components/MapPlacement";
+import {
+  getOilBoostWindows,
+  pauseWindowedTimer,
+} from "features/game/lib/boostWindows";
+import { freshOilTimer } from "features/game/lib/freshNodes";
+import { OIL_RESERVE_RECOVERY_TIME } from "./drillOilReserve";
 
 export type PlaceOilReserveAction = {
   type: "oilReserve.placed";
@@ -46,9 +52,17 @@ export function placeOilReserve({
       };
 
       if (updatedOilReserve.oil && updatedOilReserve.removedAt) {
-        const existingProgress =
-          updatedOilReserve.removedAt - updatedOilReserve.oil.drilledAt;
-        updatedOilReserve.oil.drilledAt = createdAt - existingProgress;
+        // Pause recovery across the lift: bank work for a windowed reserve
+        // (shrinks baseDurationMs), else legacy back-date. Behaviour-identical to
+        // the old back-date for legacy reserves.
+        updatedOilReserve.oil.drilledAt = pauseWindowedTimer({
+          timer: updatedOilReserve.oil,
+          startedAt: updatedOilReserve.oil.drilledAt,
+          removedAt: updatedOilReserve.removedAt,
+          createdAt,
+          rawBaseMs: OIL_RESERVE_RECOVERY_TIME * 1000,
+          windows: getOilBoostWindows(game, createdAt),
+        });
       }
       delete updatedOilReserve.removedAt;
 
@@ -61,9 +75,7 @@ export function placeOilReserve({
       createdAt,
       x: action.coordinates.x,
       y: action.coordinates.y,
-      oil: {
-        drilledAt: 0,
-      },
+      oil: freshOilTimer(),
       drilled: 0,
     };
 

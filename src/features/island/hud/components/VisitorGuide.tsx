@@ -11,15 +11,18 @@ import { Button } from "components/ui/Button";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import Decimal from "decimal.js-light";
 import { InnerPanel } from "components/ui/Panel";
-import { getObjectEntries } from "features/game/expansion/lib/utils";
+import { getObjectEntries } from "lib/object";
 import { HELP_LIMIT_COST } from "features/game/events/landExpansion/increaseHelpLimit";
 import { RequirementLabel } from "components/ui/RequirementsLabel";
 import { secondsTillReset, secondsToString } from "lib/utils/time";
+import { getUTCDateString } from "lib/utils/time";
+import { Checkbox } from "components/ui/Checkbox";
+import { readLocalStorageJSON, writeLocalStorageJSON } from "lib/localStorage";
 import { useSelector } from "@xstate/react";
-import { MachineState } from "features/game/lib/gameMachine";
+import type { MachineState } from "features/game/lib/gameMachine";
 import { ProgressBar } from "components/ui/ProgressBar";
 import { PIXEL_SCALE } from "features/game/lib/constants";
-import { getKeys } from "features/game/lib/crafting";
+import { getKeys } from "lib/object";
 import { SmallBox } from "components/ui/SmallBox";
 
 import helpIcon from "assets/icons/help.webp";
@@ -28,6 +31,7 @@ import clutterIcon from "assets/clutter/clutter.webp";
 interface VisitorGuideProps {
   farmHelpRequired: number;
   homeHelpRequired: number;
+  petHouseHelpRequired: number;
   onClose: () => void;
 }
 
@@ -41,14 +45,21 @@ const _game = (state: MachineState) => state.context.state;
 const _username = (state: MachineState) =>
   state.context.state.username ?? `#${state.context.farmId}`;
 
+const SKIP_CONFIRMATION_KEY = "helpLimit.skipConfirmation";
+
+const hasSkippedConfirmationToday = () =>
+  readLocalStorageJSON<string>(SKIP_CONFIRMATION_KEY) === getUTCDateString();
+
 export const VisitorGuide: React.FC<VisitorGuideProps> = ({
   farmHelpRequired,
   homeHelpRequired,
+  petHouseHelpRequired,
   onClose,
 }) => {
   const { gameState, gameService } = useGame();
 
   const [showConfirmation, setShowConfirmation] = useState(false);
+  const [skipConfirmation, setSkipConfirmation] = useState(false);
 
   const { t } = useAppTranslation();
 
@@ -57,12 +68,35 @@ export const VisitorGuide: React.FC<VisitorGuideProps> = ({
   const username = useSelector(gameService, _username);
   const game = useSelector(gameService, _game);
 
+  const helpLimit = getHelpLimit({ game: visitorState });
+  const helpRemaining = Math.max(helpLimit - totalHelpedToday, 0);
+
   // Make a list of in home vs on land
   const hasHelpedToday = gameState.context.hasHelpedPlayerToday ?? false;
 
   const handleIncreaseLimit = () => {
     gameService.send("helpLimit.increased");
     setShowConfirmation(false);
+    setSkipConfirmation(false);
+  };
+
+  const onIncreaseLimitClick = () => {
+    if (hasSkippedConfirmationToday()) {
+      handleIncreaseLimit();
+      return;
+    }
+
+    // Discard a selection the player cancelled earlier
+    setSkipConfirmation(false);
+    setShowConfirmation(true);
+  };
+
+  const onConfirm = () => {
+    if (skipConfirmation) {
+      writeLocalStorageJSON(SKIP_CONFIRMATION_KEY, getUTCDateString());
+    }
+
+    handleIncreaseLimit();
   };
 
   const hasResources = getObjectEntries(HELP_LIMIT_COST).every(
@@ -73,7 +107,7 @@ export const VisitorGuide: React.FC<VisitorGuideProps> = ({
   );
 
   const {
-    tasks: { farm: farmTasks, home: homeTasks },
+    tasks: { farm: farmTasks, home: homeTasks, petHouse: petHouseTasks },
   } = getHelpRequired({ game });
 
   if (showConfirmation) {
@@ -89,12 +123,25 @@ export const VisitorGuide: React.FC<VisitorGuideProps> = ({
               {`${amount} x ${item}`}
             </span>
           ))}
+          <div className="flex items-center gap-2 my-1">
+            <Checkbox
+              checked={skipConfirmation}
+              onChange={setSkipConfirmation}
+              aria-label={t("help.increaseLimit.dontAskAgain")}
+            />
+            <span
+              className="text-xs sm:text-sm cursor-pointer"
+              onClick={() => setSkipConfirmation((prev) => !prev)}
+            >
+              {t("help.increaseLimit.dontAskAgain")}
+            </span>
+          </div>
         </div>
         <div className="flex">
           <Button className="mr-1" onClick={() => setShowConfirmation(false)}>
             {t("cancel")}
           </Button>
-          <Button onClick={handleIncreaseLimit}>{t("confirm")}</Button>
+          <Button onClick={onConfirm}>{t("confirm")}</Button>
         </div>
       </InnerPanel>
     );
@@ -116,10 +163,6 @@ export const VisitorGuide: React.FC<VisitorGuideProps> = ({
       </InnerPanel>
     );
   }
-
-  const helpLimit = getHelpLimit({
-    game: visitorState,
-  });
 
   const hasHitLimit = hasHitHelpLimit({
     game: visitorState,
@@ -172,10 +215,7 @@ export const VisitorGuide: React.FC<VisitorGuideProps> = ({
             <Button disabled={!hasResources} className="mr-1" onClick={onClose}>
               {t("close")}
             </Button>
-            <Button
-              disabled={!hasResources}
-              onClick={() => setShowConfirmation(true)}
-            >
+            <Button disabled={!hasResources} onClick={onIncreaseLimitClick}>
               {t("help.increaseLimit")}
             </Button>
           </div>
@@ -186,18 +226,26 @@ export const VisitorGuide: React.FC<VisitorGuideProps> = ({
 
   const farmTasksCompleted = farmHelpRequired - farmTasks.count;
   const homeTasksCompleted = homeHelpRequired - homeTasks.count;
+  const petHouseTasksCompleted = petHouseHelpRequired - petHouseTasks.count;
   const farmPercentage = (farmTasksCompleted / farmHelpRequired) * 100;
   const homePercentage = (homeTasksCompleted / homeHelpRequired) * 100;
+  const petHousePercentage =
+    (petHouseTasksCompleted / petHouseHelpRequired) * 100;
 
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between">
         <Label type="default">{username}</Label>
-        <img
-          src={SUNNYSIDE.icons.close}
-          onClick={onClose}
-          className="h-6 cursor-pointer"
-        />
+        <div className="flex items-center gap-1">
+          <Label type="default" icon={SUNNYSIDE.icons.drag}>
+            {`${helpRemaining}/${helpLimit}`}
+          </Label>
+          <img
+            src={SUNNYSIDE.icons.close}
+            onClick={onClose}
+            className="h-6 cursor-pointer"
+          />
+        </div>
       </div>
       <InnerPanel>
         <p className="text-xs sm:text-sm p-1 -mt-0.5">
@@ -329,6 +377,49 @@ export const VisitorGuide: React.FC<VisitorGuideProps> = ({
                   <div className="flex items-center justify-between flex-wrap">
                     <p className="text-xs sm:text-sm">
                       {t("visitorGuide.pets", { count: homeTasks.pets.length })}
+                    </p>
+                  </div>
+                  <div className="flex items-center my-0.5">
+                    <p className="text-xxs sm:text-xs mr-1">
+                      {t("visitorGuide.showLove")}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </InnerPanel>
+      )}
+      {petHouseHelpRequired > 0 && (
+        <InnerPanel className="flex flex-col gap-2">
+          <div className="flex justify-between items-stretch">
+            <Label type="default">{t("visitorGuide.inThePetHouse")}</Label>
+            <div className="relative p-1 flex-grow flex justify-end gap-1">
+              <span className="text-xs mt-[1px]">
+                {`${petHouseTasksCompleted}/${petHouseHelpRequired}`}
+              </span>
+              <ProgressBar
+                type="quantity"
+                percentage={petHousePercentage}
+                formatLength="full"
+                className="relative"
+                style={{
+                  width: PIXEL_SCALE * 15,
+                  height: PIXEL_SCALE * 7,
+                }}
+              />
+            </div>
+          </div>
+          <div className="flex flex-col gap-2 ml-1">
+            {petHouseTasks.pets.length > 0 && (
+              <div className="flex items-center gap-2 -ml-1 -mt-1">
+                <SmallBox image={SUNNYSIDE.icons.drag} />
+                <div className="flex-1">
+                  <div className="flex items-center justify-between flex-wrap">
+                    <p className="text-xs sm:text-sm">
+                      {t("visitorGuide.pets", {
+                        count: petHouseTasks.pets.length,
+                      })}
                     </p>
                   </div>
                   <div className="flex items-center my-0.5">

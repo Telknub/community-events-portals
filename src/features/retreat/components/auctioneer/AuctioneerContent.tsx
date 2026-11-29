@@ -2,8 +2,8 @@ import React, { useState } from "react";
 
 import { useActor } from "@xstate/react";
 import { Button } from "components/ui/Button";
-import { Bid, GameState } from "features/game/types/game";
-import {
+import type { Bid, GameState } from "features/game/types/game";
+import type {
   AuctionResults,
   MachineInterpreter,
   Auction as IAuction,
@@ -22,6 +22,7 @@ import { AuctionsComingSoon } from "./AuctionsComingSoon";
 import { GameWallet } from "features/wallet/Wallet";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { Loading } from "features/auth/components";
+import { useScrollRestoration } from "lib/utils/hooks/useScrollRestoration";
 
 interface Props {
   auctionService: MachineInterpreter;
@@ -37,6 +38,8 @@ export const AuctioneerContent: React.FC<Props> = ({
   const [auctioneerState, send] = useActor(auctionService);
 
   const [selectedAuctionId, setSelectedAuctionId] = useState<string>();
+  const { scrollContainerRef, handleScroll } =
+    useScrollRestoration<HTMLDivElement>();
 
   if (auctioneerState.matches("noAccess")) {
     return <AuctionsComingSoon />;
@@ -49,7 +52,7 @@ export const AuctioneerContent: React.FC<Props> = ({
           <p className="text-sm mb-2">{t("statements.auctioneer.one")}</p>
           <p className="text-sm mb-2">{t("statements.auctioneer.two")}</p>
           <a
-            href="https://docs.sunflower-land.com/getting-started/crypto-and-digital-collectibles"
+            href="https://docs.sunflower-land.com/web3-and-economy/wallets-and-collectibles"
             className="mx-auto text-xxs underline  pb-2 pt-2"
             target="_blank"
             rel="noreferrer"
@@ -94,7 +97,6 @@ export const AuctioneerContent: React.FC<Props> = ({
       <DraftBid
         gameState={gameState}
         auction={auction}
-        maxTickets={9999999} // TODO
         onBid={(tickets: number) => {
           auctionService.send("BID", { auctionId: auction.auctionId, tickets });
         }}
@@ -194,6 +196,8 @@ export const AuctioneerContent: React.FC<Props> = ({
       auctionService={auctionService}
       onSelect={(id) => setSelectedAuctionId(id)}
       game={gameState}
+      scrollContainerRef={scrollContainerRef}
+      onScroll={handleScroll}
     />
   );
 };

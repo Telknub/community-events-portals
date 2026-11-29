@@ -1,8 +1,10 @@
 import { INITIAL_BUMPKIN, TEST_FARM } from "features/game/lib/constants";
-import { plantGreenhouse } from "./plantGreenhouse";
+import { getGreenhouseCropTime, plantGreenhouse } from "./plantGreenhouse";
 import Decimal from "decimal.js-light";
-import { GameState } from "features/game/types/game";
-import { GREENHOUSE_CROP_TIME_SECONDS } from "./harvestGreenHouse";
+import type { GameState } from "features/game/types/game";
+import { GREENHOUSE_CROP_TIME_SECONDS } from "features/game/lib/greenhouseGrowTimes";
+import { EXPIRY_COOLDOWNS } from "features/game/lib/collectibleBuilt";
+import { getGreenhouseReadyAt } from "./greenhouseReadiness";
 
 const farm: GameState = {
   ...TEST_FARM,
@@ -172,47 +174,6 @@ describe("plantGreenhouse", () => {
     ).toThrow("Plant already exists");
   });
 
-  it("plants", () => {
-    const now = Date.now();
-    const state = plantGreenhouse({
-      action: {
-        type: "greenhouse.planted",
-        id: 1,
-        seed: "Rice Seed",
-      },
-      state: {
-        ...farm,
-        inventory: {
-          "Rice Seed": new Decimal(1),
-        },
-        greenhouse: {
-          oil: 50,
-          pots: {
-            1: {},
-          },
-        },
-        buildings: {
-          Greenhouse: [
-            {
-              coordinates: { x: 0, y: 0 },
-              id: "1",
-              createdAt: 0,
-              readyAt: 0,
-            },
-          ],
-        },
-      },
-      createdAt: now,
-    });
-
-    expect(state.greenhouse.pots[1]).toEqual({
-      plant: {
-        name: "Rice",
-        plantedAt: now,
-      },
-    });
-  });
-
   it("subtracts seed", () => {
     const now = Date.now();
     const state = plantGreenhouse({
@@ -329,6 +290,7 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Rice",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Rice * 1000,
       },
     });
   });
@@ -383,6 +345,7 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Rice",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Rice * 1000,
       },
     });
   });
@@ -431,6 +394,7 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Grape",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Grape * 1000,
       },
     });
   });
@@ -485,6 +449,7 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Grape",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Grape * 1000,
       },
     });
   });
@@ -539,6 +504,7 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Grape",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Grape * 1000,
       },
     });
   });
@@ -587,6 +553,7 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Grape",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Grape * 1000,
       },
     });
   });
@@ -641,6 +608,7 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Olive",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Olive * 1000,
       },
     });
   });
@@ -695,6 +663,7 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Olive",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Olive * 1000,
       },
     });
   });
@@ -743,11 +712,12 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Olive",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Olive * 1000,
       },
     });
   });
 
-  it("gives a 50% time boost when Turbo Sprout is placed", () => {
+  it("omits boostedTime when nothing boosts the grow time", () => {
     const now = Date.now();
     const state = plantGreenhouse({
       action: {
@@ -776,20 +746,15 @@ describe("plantGreenhouse", () => {
             },
           ],
         },
-        collectibles: {
-          "Turbo Sprout": [
-            { id: "1", createdAt: 0, coordinates: { x: 0, y: 0 }, readyAt: 0 },
-          ],
-        },
       },
       createdAt: now,
     });
 
-    const boostedTime = (GREENHOUSE_CROP_TIME_SECONDS["Rice"] * 1000) / 2;
     expect(state.greenhouse.pots[1]).toEqual({
       plant: {
         name: "Rice",
-        plantedAt: now - boostedTime,
+        plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Rice * 1000,
       },
     });
   });
@@ -841,6 +806,7 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Grape",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Grape * 1000,
       },
     });
   });
@@ -887,6 +853,7 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Grape",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Grape * 1000,
       },
     });
   });
@@ -933,6 +900,7 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Grape",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Grape * 1000,
       },
     });
   });
@@ -981,6 +949,7 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Grape",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Grape * 1000,
       },
     });
   });
@@ -1029,6 +998,7 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Olive",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Olive * 1000,
       },
     });
   });
@@ -1075,6 +1045,7 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Rice",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Rice * 1000,
       },
     });
   });
@@ -1158,12 +1129,12 @@ describe("plantGreenhouse", () => {
       createdAt: now,
     });
 
-    expect(state.greenhouse.pots[1]).toEqual({
-      plant: {
-        name: "Rice",
-        plantedAt: expect.any(Number),
-      },
-    });
+    // Scarecrow's speed half is permanent, so it is baked into the duration.
+    const plant = state.greenhouse.pots[1].plant;
+    expect(plant?.plantedAt).toEqual(now);
+    expect(plant?.baseDurationMs).toBeLessThan(
+      GREENHOUSE_CROP_TIME_SECONDS.Rice * 1000,
+    );
   });
 
   it("does not apply Castle bud crop yield boost", () => {
@@ -1217,6 +1188,7 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Rice",
         plantedAt: expect.any(Number),
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Rice * 1000,
       },
     });
   });
@@ -1268,6 +1240,7 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Grape",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Grape * 1000,
       },
     });
   });
@@ -1315,12 +1288,21 @@ describe("plantGreenhouse", () => {
       createdAt: now,
     });
 
-    expect(state.greenhouse.pots[1]).toEqual({
-      plant: {
-        name: "Rice",
-        plantedAt: now - GREENHOUSE_CROP_TIME_SECONDS.Rice * 0.5 * 1000,
-      },
+    const plant = state.greenhouse.pots[1].plant!;
+    const base = GREENHOUSE_CROP_TIME_SECONDS.Rice * 1000;
+
+    // Totems are windowed: nothing is baked into the stored duration…
+    expect(plant).toEqual({
+      name: "Rice",
+      plantedAt: now,
+      baseDurationMs: base,
     });
+    // …but the totem's 2× window brings readiness forward: it grows two
+    // window-lengths during the window, then the rest at 1×.
+    const window = EXPIRY_COOLDOWNS["Time Warp Totem"];
+    expect(getGreenhouseReadyAt(plant, state)).toEqual(
+      now + window + (base - 2 * window),
+    );
   });
 
   it("applies Super Totem speed boost", () => {
@@ -1366,12 +1348,17 @@ describe("plantGreenhouse", () => {
       createdAt: now,
     });
 
-    expect(state.greenhouse.pots[1]).toEqual({
-      plant: {
-        name: "Rice",
-        plantedAt: now - GREENHOUSE_CROP_TIME_SECONDS.Rice * 0.5 * 1000,
-      },
+    const plant = state.greenhouse.pots[1].plant!;
+    const base = GREENHOUSE_CROP_TIME_SECONDS.Rice * 1000;
+
+    // Totems are windowed: nothing is baked into the stored duration…
+    expect(plant).toEqual({
+      name: "Rice",
+      plantedAt: now,
+      baseDurationMs: base,
     });
+    // …but the 2× window (longer than the whole grow) halves the time to ready.
+    expect(getGreenhouseReadyAt(plant, state)).toEqual(now + base / 2);
   });
 
   it("doesn't stack Super Totem and Time Warp totem", () => {
@@ -1425,12 +1412,17 @@ describe("plantGreenhouse", () => {
       createdAt: now,
     });
 
-    expect(state.greenhouse.pots[1]).toEqual({
-      plant: {
-        name: "Rice",
-        plantedAt: now - GREENHOUSE_CROP_TIME_SECONDS.Rice * 0.5 * 1000,
-      },
+    const plant = state.greenhouse.pots[1].plant!;
+    const base = GREENHOUSE_CROP_TIME_SECONDS.Rice * 1000;
+
+    // Totems are windowed: nothing is baked into the stored duration…
+    expect(plant).toEqual({
+      name: "Rice",
+      plantedAt: now,
+      baseDurationMs: base,
     });
+    // …and the two totems' windows merge into one 2× (not 4×).
+    expect(getGreenhouseReadyAt(plant, state)).toEqual(now + base / 2);
   });
 
   it("applies Saphiro bud speed boost", () => {
@@ -1482,7 +1474,8 @@ describe("plantGreenhouse", () => {
     expect(state.greenhouse.pots[1]).toEqual({
       plant: {
         name: "Rice",
-        plantedAt: now - GREENHOUSE_CROP_TIME_SECONDS.Rice * 0.1 * 1000,
+        plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Rice * 0.9 * 1000,
       },
     });
   });
@@ -1530,12 +1523,21 @@ describe("plantGreenhouse", () => {
       createdAt: now,
     });
 
-    expect(state.greenhouse.pots[1]).toEqual({
-      plant: {
-        name: "Grape",
-        plantedAt: now - GREENHOUSE_CROP_TIME_SECONDS.Grape * 0.5 * 1000,
-      },
+    const plant = state.greenhouse.pots[1].plant!;
+    const base = GREENHOUSE_CROP_TIME_SECONDS.Grape * 1000;
+
+    // Totems are windowed: nothing is baked into the stored duration…
+    expect(plant).toEqual({
+      name: "Grape",
+      plantedAt: now,
+      baseDurationMs: base,
     });
+    // …but the totem's 2× window brings readiness forward: it grows two
+    // window-lengths during the window, then the rest at 1×.
+    const window = EXPIRY_COOLDOWNS["Time Warp Totem"];
+    expect(getGreenhouseReadyAt(plant, state)).toEqual(
+      now + window + (base - 2 * window),
+    );
   });
 
   it("applies Super Totem normal fruit speed boosts", () => {
@@ -1581,12 +1583,17 @@ describe("plantGreenhouse", () => {
       createdAt: now,
     });
 
-    expect(state.greenhouse.pots[1]).toEqual({
-      plant: {
-        name: "Grape",
-        plantedAt: now - GREENHOUSE_CROP_TIME_SECONDS.Grape * 0.5 * 1000,
-      },
+    const plant = state.greenhouse.pots[1].plant!;
+    const base = GREENHOUSE_CROP_TIME_SECONDS.Grape * 1000;
+
+    // Totems are windowed: nothing is baked into the stored duration…
+    expect(plant).toEqual({
+      name: "Grape",
+      plantedAt: now,
+      baseDurationMs: base,
     });
+    // …but the 2× window (longer than the whole grow) halves the time to ready.
+    expect(getGreenhouseReadyAt(plant, state)).toEqual(now + base / 2);
   });
 
   it("boosts Olive growth speed by 10% with Olive Express skill", () => {
@@ -1631,7 +1638,8 @@ describe("plantGreenhouse", () => {
     expect(state.greenhouse.pots[1]).toEqual({
       plant: {
         name: "Olive",
-        plantedAt: now - GREENHOUSE_CROP_TIME_SECONDS.Olive * 0.1 * 1000,
+        plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Olive * 0.9 * 1000,
       },
     });
   });
@@ -1678,7 +1686,8 @@ describe("plantGreenhouse", () => {
     expect(state.greenhouse.pots[1]).toEqual({
       plant: {
         name: "Rice",
-        plantedAt: now - GREENHOUSE_CROP_TIME_SECONDS.Rice * 0.1 * 1000,
+        plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Rice * 0.9 * 1000,
       },
     });
   });
@@ -1725,7 +1734,8 @@ describe("plantGreenhouse", () => {
     expect(state.greenhouse.pots[1]).toEqual({
       plant: {
         name: "Grape",
-        plantedAt: now - GREENHOUSE_CROP_TIME_SECONDS.Grape * 0.1 * 1000,
+        plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Grape * 0.9 * 1000,
       },
     });
   });
@@ -1748,6 +1758,93 @@ describe("plantGreenhouse", () => {
         },
         inventory: {
           "Rice Seed": new Decimal(1),
+        },
+        greenhouse: {
+          oil: 50,
+          pots: {
+            1: {},
+          },
+        },
+        buildings: {
+          Greenhouse: [
+            {
+              coordinates: { x: 0, y: 0 },
+              id: "1",
+              createdAt: 0,
+              readyAt: 0,
+            },
+          ],
+        },
+      },
+      createdAt: now,
+    });
+
+    expect(state.greenhouse.oil).toEqual(47);
+  });
+
+  it("halves Rice oil usage with Rice Shirt equipped", () => {
+    const now = Date.now();
+    const state = plantGreenhouse({
+      action: {
+        type: "greenhouse.planted",
+        seed: "Rice Seed",
+        id: 1,
+      },
+      state: {
+        ...farm,
+        bumpkin: {
+          ...INITIAL_BUMPKIN,
+          equipped: {
+            ...INITIAL_BUMPKIN.equipped,
+            shirt: "Rice Shirt",
+          },
+        },
+        inventory: {
+          "Rice Seed": new Decimal(1),
+        },
+        greenhouse: {
+          oil: 50,
+          pots: {
+            1: {},
+          },
+        },
+        buildings: {
+          Greenhouse: [
+            {
+              coordinates: { x: 0, y: 0 },
+              id: "1",
+              createdAt: 0,
+              readyAt: 0,
+            },
+          ],
+        },
+      },
+      createdAt: now,
+    });
+
+    // Rice costs 4 oil, halved to 2
+    expect(state.greenhouse.oil).toEqual(48);
+  });
+
+  it("does not halve Grape oil usage with Rice Shirt equipped", () => {
+    const now = Date.now();
+    const state = plantGreenhouse({
+      action: {
+        type: "greenhouse.planted",
+        seed: "Grape Seed",
+        id: 1,
+      },
+      state: {
+        ...farm,
+        bumpkin: {
+          ...INITIAL_BUMPKIN,
+          equipped: {
+            ...INITIAL_BUMPKIN.equipped,
+            shirt: "Rice Shirt",
+          },
+        },
+        inventory: {
+          "Grape Seed": new Decimal(1),
         },
         greenhouse: {
           oil: 50,
@@ -1863,6 +1960,7 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Rice",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Rice * 1000,
       },
     });
   });
@@ -1916,6 +2014,7 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Rice",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Rice * 1000,
       },
     });
   });
@@ -1969,6 +2068,7 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Grape",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Grape * 1000,
       },
     });
   });
@@ -2022,6 +2122,7 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Rice",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Rice * 1000,
       },
     });
   });
@@ -2075,6 +2176,7 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Rice",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Rice * 1000,
       },
     });
   });
@@ -2128,6 +2230,7 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Grape",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Grape * 1000,
       },
     });
   });
@@ -2175,7 +2278,349 @@ describe("plantGreenhouse", () => {
       plant: {
         name: "Rice",
         plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Rice * 1000,
       },
     });
+  });
+});
+
+describe("plantGreenhouse ascension skill ranks", () => {
+  const plantWith = ({
+    seed,
+    skills,
+    oil = 50,
+    seedAmount = 5,
+    now,
+  }: {
+    seed: "Rice Seed" | "Olive Seed" | "Grape Seed";
+    skills: GameState["bumpkin"]["skills"];
+    oil?: number;
+    seedAmount?: number;
+    now: number;
+  }) =>
+    plantGreenhouse({
+      action: { type: "greenhouse.planted", seed, id: 1 },
+      createdAt: now,
+      state: {
+        ...farm,
+        bumpkin: { ...INITIAL_BUMPKIN, skills },
+        inventory: { [seed]: new Decimal(seedAmount) },
+        greenhouse: { oil, pots: { 1: {} } },
+        buildings: {
+          Greenhouse: [
+            { coordinates: { x: 0, y: 0 }, id: "1", createdAt: 0, readyAt: 0 },
+          ],
+        },
+      },
+    });
+
+  // Replicates the consumer's growth math exactly so the expected
+  // baseDurationMs is bit-identical (cropTime * multiplier, in ms).
+  const baseDurationWithMultiplier = (
+    crop: keyof typeof GREENHOUSE_CROP_TIME_SECONDS,
+    mult: number,
+  ) => GREENHOUSE_CROP_TIME_SECONDS[crop] * mult * 1000;
+
+  // Rice and Shine — all greenhouse produce, x0.95/x0.94/x0.925 (rank 1 == now).
+  it("scales Rice and Shine growth with rank (x0.95/x0.94/x0.925)", () => {
+    const now = Date.now();
+    [
+      [1, 0.95],
+      [2, 0.94],
+      [3, 0.925],
+    ].forEach(([rank, mult]) => {
+      const state = plantWith({
+        seed: "Rice Seed",
+        skills: { "Rice and Shine": rank },
+        now,
+      });
+      expect(state.greenhouse.pots[1]?.plant?.baseDurationMs).toEqual(
+        baseDurationWithMultiplier("Rice", mult),
+      );
+    });
+  });
+
+  // Olive Express — Olive only, x0.9/x0.85/x0.8 (rank 1 == now).
+  it("scales Olive Express growth with rank (x0.9/x0.85/x0.8)", () => {
+    const now = Date.now();
+    [
+      [1, 0.9],
+      [2, 0.85],
+      [3, 0.8],
+    ].forEach(([rank, mult]) => {
+      const state = plantWith({
+        seed: "Olive Seed",
+        skills: { "Olive Express": rank },
+        now,
+      });
+      expect(state.greenhouse.pots[1]?.plant?.baseDurationMs).toEqual(
+        baseDurationWithMultiplier("Olive", mult),
+      );
+    });
+  });
+
+  // Rice Rocket — Rice only, x0.9/x0.85/x0.8 (rank 1 == now).
+  it("scales Rice Rocket growth with rank (x0.9/x0.85/x0.8)", () => {
+    const now = Date.now();
+    [
+      [1, 0.9],
+      [2, 0.85],
+      [3, 0.8],
+    ].forEach(([rank, mult]) => {
+      const state = plantWith({
+        seed: "Rice Seed",
+        skills: { "Rice Rocket": rank },
+        now,
+      });
+      expect(state.greenhouse.pots[1]?.plant?.baseDurationMs).toEqual(
+        baseDurationWithMultiplier("Rice", mult),
+      );
+    });
+  });
+
+  // Vine Velocity — Grape only, x0.9/x0.85/x0.8 (rank 1 == now).
+  it("scales Vine Velocity growth with rank (x0.9/x0.85/x0.8)", () => {
+    const now = Date.now();
+    [
+      [1, 0.9],
+      [2, 0.85],
+      [3, 0.8],
+    ].forEach(([rank, mult]) => {
+      const state = plantWith({
+        seed: "Grape Seed",
+        skills: { "Vine Velocity": rank },
+        now,
+      });
+      expect(state.greenhouse.pots[1]?.plant?.baseDurationMs).toEqual(
+        baseDurationWithMultiplier("Grape", mult),
+      );
+    });
+  });
+
+  // Slick Saver — flat Oil reduction 1/1.5/2 (rank 1 == now). Rice base = 4 oil.
+  it("scales Slick Saver oil reduction with rank (-1/-1.5/-2)", () => {
+    const now = Date.now();
+    expect(
+      plantWith({ seed: "Rice Seed", skills: { "Slick Saver": 1 }, now })
+        .greenhouse.oil,
+    ).toEqual(47);
+    expect(
+      plantWith({ seed: "Rice Seed", skills: { "Slick Saver": 2 }, now })
+        .greenhouse.oil,
+    ).toEqual(47.5);
+    expect(
+      plantWith({ seed: "Rice Seed", skills: { "Slick Saver": 3 }, now })
+        .greenhouse.oil,
+    ).toEqual(48);
+  });
+
+  // Greasy Plants — Oil-usage multiplier debuff 2x/3x/4x (rank 1 == now).
+  it("scales Greasy Plants oil consumption with rank (x2/x3/x4)", () => {
+    const now = Date.now();
+    expect(
+      plantWith({ seed: "Rice Seed", skills: { "Greasy Plants": 1 }, now })
+        .greenhouse.oil,
+    ).toEqual(42);
+    expect(
+      plantWith({ seed: "Rice Seed", skills: { "Greasy Plants": 2 }, now })
+        .greenhouse.oil,
+    ).toEqual(38);
+    expect(
+      plantWith({ seed: "Rice Seed", skills: { "Greasy Plants": 3 }, now })
+        .greenhouse.oil,
+    ).toEqual(34);
+  });
+
+  // Seeded Bounty — the seed debuff is FIXED (+1 seed) at every rank; it does
+  // NOT scale with rank (only the harvest yield leg scales).
+  it("keeps the Seeded Bounty seed cost fixed at +1 for all ranks", () => {
+    const now = Date.now();
+    [1, 2, 3].forEach((rank) => {
+      const state = plantWith({
+        seed: "Rice Seed",
+        skills: { "Seeded Bounty": rank },
+        seedAmount: 2,
+        now,
+      });
+      // 1 base + 1 fixed debuff = 2 seeds used regardless of rank.
+      expect(state.inventory["Rice Seed"]).toEqual(new Decimal(0));
+    });
+  });
+
+  it("throws with only 1 seed even at Seeded Bounty rank 3 (fixed +1 debuff)", () => {
+    const now = Date.now();
+    expect(() =>
+      plantWith({
+        seed: "Rice Seed",
+        skills: { "Seeded Bounty": 3 },
+        seedAmount: 1,
+        now,
+      }),
+    ).toThrow("Missing Rice Seed");
+  });
+});
+
+describe("plantGreenhouse (windowed)", () => {
+  const greenhouseState = (extra: Partial<GameState> = {}): GameState => ({
+    ...farm,
+    inventory: {
+      "Rice Seed": new Decimal(5),
+      "Grape Seed": new Decimal(5),
+    },
+    greenhouse: {
+      oil: 50,
+      pots: { 1: {} },
+    },
+    buildings: {
+      Greenhouse: [
+        {
+          coordinates: { x: 0, y: 0 },
+          id: "1",
+          createdAt: 0,
+          readyAt: 0,
+        },
+      ],
+    },
+    ...extra,
+  });
+
+  it("keeps the real plantedAt and stores the base grow duration", () => {
+    const now = Date.now();
+    const state = plantGreenhouse({
+      action: { type: "greenhouse.planted", id: 1, seed: "Rice Seed" },
+      state: greenhouseState(),
+      createdAt: now,
+    });
+
+    expect(state.greenhouse.pots[1]).toEqual({
+      plant: {
+        name: "Rice",
+        plantedAt: now,
+        baseDurationMs: GREENHOUSE_CROP_TIME_SECONDS.Rice * 1000,
+      },
+    });
+  });
+
+  it("keeps permanent boosts baked into baseDurationMs (Turbo Sprout)", () => {
+    const now = Date.now();
+    const state = plantGreenhouse({
+      action: { type: "greenhouse.planted", id: 1, seed: "Rice Seed" },
+      state: greenhouseState({
+        collectibles: {
+          "Turbo Sprout": [
+            { id: "1", createdAt: 0, coordinates: { x: 0, y: 0 }, readyAt: 0 },
+          ],
+        },
+      }),
+      createdAt: now,
+    });
+
+    expect(state.greenhouse.pots[1].plant).toEqual({
+      name: "Rice",
+      plantedAt: now,
+      baseDurationMs: (GREENHOUSE_CROP_TIME_SECONDS.Rice * 1000) / 2,
+    });
+  });
+
+  it("excludes the Tortoise Shrine from baseDurationMs AND boostsUsed", () => {
+    const now = Date.now();
+    const state = plantGreenhouse({
+      action: { type: "greenhouse.planted", id: 1, seed: "Rice Seed" },
+      state: greenhouseState({
+        collectibles: {
+          "Tortoise Shrine": [
+            {
+              id: "1",
+              createdAt: now,
+              coordinates: { x: 0, y: 0 },
+              readyAt: now,
+            },
+          ],
+        },
+      }),
+      createdAt: now,
+    });
+
+    // The shrine's 1.5× applies live over the grow via
+    // getGreenhouseBoostWindows — intentionally NOT baked at plant time and
+    // NOT recorded in boostsUsed (its contribution is derived, not locked in).
+    expect(state.greenhouse.pots[1].plant?.baseDurationMs).toEqual(
+      GREENHOUSE_CROP_TIME_SECONDS.Rice * 1000,
+    );
+    expect(state.greenhouse.pots[1].plant?.plantedAt).toEqual(now);
+    expect(state.boostsUsedAt?.["Tortoise Shrine"]).toBeUndefined();
+  });
+
+  it("does not bake a pre-applied Greenhouse Glow at plant time", () => {
+    const now = Date.now();
+    const state = plantGreenhouse({
+      action: { type: "greenhouse.planted", id: 1, seed: "Rice Seed" },
+      state: greenhouseState({
+        greenhouse: {
+          oil: 50,
+          pots: {
+            1: {
+              fertiliser: {
+                name: "Greenhouse Glow",
+                fertilisedAt: now - 1000,
+              },
+            },
+          },
+        },
+      }),
+      createdAt: now,
+    });
+
+    // The pot's open-ended `[fertilisedAt, ∞)` window covers the whole grow
+    // (getGreenhouseGlowWindows) — nothing is baked into the stored duration.
+    expect(state.greenhouse.pots[1].plant?.baseDurationMs).toEqual(
+      GREENHOUSE_CROP_TIME_SECONDS.Rice * 1000,
+    );
+    expect(state.boostsUsedAt?.["Greenhouse Glow"]).toBeUndefined();
+  });
+});
+
+describe("Duende Hat", () => {
+  it("does not apply to greenhouse crops or fruit", () => {
+    const game: GameState = {
+      ...TEST_FARM,
+      bumpkin: {
+        ...INITIAL_BUMPKIN,
+        equipped: { ...INITIAL_BUMPKIN.equipped, hat: "Duende Hat" },
+      },
+    };
+
+    expect(getGreenhouseCropTime({ crop: "Rice", game }).seconds).toEqual(
+      GREENHOUSE_CROP_TIME_SECONDS.Rice,
+    );
+    expect(getGreenhouseCropTime({ crop: "Grape", game }).seconds).toEqual(
+      GREENHOUSE_CROP_TIME_SECONDS.Grape,
+    );
+  });
+});
+
+describe("Antique Dress", () => {
+  const game: GameState = {
+    ...TEST_FARM,
+    bumpkin: {
+      ...INITIAL_BUMPKIN,
+      equipped: { ...INITIAL_BUMPKIN.equipped, dress: "Antique Dress" },
+    },
+  };
+
+  it("reduces Grape growth time by 30%", () => {
+    const { seconds, boostsUsed } = getGreenhouseCropTime({
+      crop: "Grape",
+      game,
+    });
+
+    expect(seconds).toEqual(GREENHOUSE_CROP_TIME_SECONDS.Grape * 0.7);
+    expect(boostsUsed).toContainEqual({ name: "Antique Dress", value: "x0.7" });
+  });
+
+  it("does not reduce other greenhouse crops", () => {
+    expect(getGreenhouseCropTime({ crop: "Rice", game }).seconds).toEqual(
+      GREENHOUSE_CROP_TIME_SECONDS.Rice,
+    );
   });
 });

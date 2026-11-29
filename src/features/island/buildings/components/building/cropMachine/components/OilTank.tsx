@@ -1,10 +1,14 @@
 import React from "react";
 import { Label } from "components/ui/Label";
-import {
-  MAX_OIL_CAPACITY_IN_MILLIS,
-  getTotalOilMillisInMachine,
-} from "features/game/events/landExpansion/supplyCropMachine";
-import { CropMachineQueueItem, GameState } from "features/game/types/game";
+import { MAX_OIL_CAPACITY_IN_MILLIS } from "features/game/events/landExpansion/supplyCropMachine";
+import { getTotalOilMillisInMachine } from "features/game/events/landExpansion/supplyCropMachineOil";
+import type {
+  CropMachineBuilding,
+  CropMachineQueueItem,
+  GameState,
+} from "features/game/types/game";
+import type { BoostWindow } from "features/game/lib/boostWindows";
+import { getCropMachineFuelAt } from "../lib/cropMachineView";
 import { Button } from "components/ui/Button";
 import { secondsToString } from "lib/utils/time";
 import { ResizableBar } from "components/ui/ProgressBar";
@@ -12,12 +16,16 @@ import { PIXEL_SCALE } from "features/game/lib/constants";
 import oilBarrel from "assets/icons/oil_barrel.webp";
 import { ITEM_DETAILS } from "features/game/types/images";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
-import useUiRefresher from "lib/utils/hooks/useUiRefresher";
+import { useNow } from "lib/utils/hooks/useNow";
 
 interface OilTankProps {
   stopped: boolean;
   queue: CropMachineQueueItem[];
   unallocatedOilTime: number;
+  /** Windowed machine (speed-rate model): the tank derives from the fuel ledger. */
+  machine: CropMachineBuilding;
+  windowed: boolean;
+  windows: BoostWindow[];
   onAddOil: () => void;
   state: GameState;
 }
@@ -26,15 +34,26 @@ export const OilTank: React.FC<OilTankProps> = ({
   stopped,
   queue,
   unallocatedOilTime,
+  machine,
+  windowed,
+  windows,
   onAddOil,
   state,
 }) => {
   const { t } = useAppTranslation();
 
-  useUiRefresher({ active: !stopped });
+  const now = useNow({ live: !stopped });
 
-  const totalOilMillis = getTotalOilMillisInMachine(queue, unallocatedOilTime);
-  const oilInTank = (totalOilMillis / MAX_OIL_CAPACITY_IN_MILLIS(state)) * 100;
+  // A windowed machine's tank has no per-pack earmarks — its level derives
+  // from the settled fuel ledger (and drains 1:1 with wall clock only while a
+  // pack is actively growing); getTotalOilMillisInMachine is legacy-only.
+  const totalOilMillis = windowed
+    ? getCropMachineFuelAt({ machine, windows, at: now })
+    : getTotalOilMillisInMachine(queue, unallocatedOilTime, now);
+  const oilInTank = Math.min(
+    100,
+    (totalOilMillis / MAX_OIL_CAPACITY_IN_MILLIS(state)) * 100,
+  );
   const runtime = totalOilMillis / 1000;
 
   return (

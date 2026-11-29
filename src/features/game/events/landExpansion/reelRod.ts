@@ -1,8 +1,11 @@
-import { getObjectEntries } from "features/game/expansion/lib/utils";
-import { GameState } from "../../types/game";
+import { getObjectEntries } from "lib/object";
+import type { GameState } from "../../types/game";
 import Decimal from "decimal.js-light";
 import { trackFarmActivity } from "features/game/types/farmActivity";
 import { produce } from "immer";
+import { getKeys } from "lib/object";
+import { isCollectibleBuilt } from "features/game/lib/collectibleBuilt";
+import { updateBoostUsed } from "features/game/types/updateBoostUsed";
 
 export type ReelRodAction = {
   type: "rod.reeled";
@@ -15,7 +18,7 @@ type Options = {
   createdAt?: number;
 };
 
-export function reelRod({ state }: Options): GameState {
+export function reelRod({ state, createdAt = Date.now() }: Options): GameState {
   return produce(state, (game) => {
     if (!game.fishing.wharf.castedAt) {
       throw new Error("Nothing has been casted");
@@ -36,9 +39,34 @@ export function reelRod({ state }: Options): GameState {
       );
     });
 
+    const maps = game.fishing.wharf.maps;
+
+    if (maps) {
+      getKeys(maps).forEach((map) => {
+        game.farmActivity = trackFarmActivity(
+          `${map} Map Piece Found`,
+          game.farmActivity,
+          new Decimal(maps[map] ?? 0),
+        );
+      });
+
+      if (isCollectibleBuilt({ game, name: "Anemone Flower" })) {
+        game.boostsUsedAt = updateBoostUsed({
+          game,
+          boostNames: [{ name: "Anemone Flower", value: "+1 Attempt" }],
+          createdAt,
+        });
+      }
+    }
+
     delete game.fishing.wharf.castedAt;
     delete game.fishing.wharf.caught;
     delete game.fishing.wharf.chum;
+    delete game.fishing.wharf.multiplier;
+    delete game.fishing.wharf.guaranteedCatch;
+    delete game.fishing.wharf.maps;
+    delete game.fishing.wharf.shrimpOnesieBonus;
+    delete game.fishing.wharf.ottyBonus;
 
     return game;
   });

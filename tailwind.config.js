@@ -59,6 +59,7 @@ module.exports = {
         ruSansSerif: ["sans-serif"],
         ruBold: ["Born2bSporty"],
         ruChunkyOld: ["Russo\\ One"],
+        vi: ["Born2bSporty"],
       },
       colors: {
         "overlay-white": "rgba(255, 255, 255, 0.5)",
@@ -88,6 +89,7 @@ module.exports = {
       animation: {
         float: "floating 3s ease-in-out infinite",
         pulsate: "pulsate 1s ease-in-out infinite",
+        bump: "bump 0.25s ease-out",
       },
       dropShadow: {
         highlight: [

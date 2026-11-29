@@ -1,25 +1,43 @@
-import React, { useContext, useLayoutEffect, useState } from "react";
+import React, { useContext, useLayoutEffect, useMemo, useState } from "react";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { CloseButtonPanel } from "features/game/components/CloseablePanel";
 import { Modal } from "components/ui/Modal";
-import {
+import type {
   Bumpkin,
+  CropMachineBuilding,
   CropMachineQueueItem,
   Inventory,
 } from "features/game/types/game";
+import type { BoostWindow } from "features/game/lib/boostWindows";
 import {
-  CropMachineState,
-  MachineInterpreter,
+  PRE_ACTION_TICK_MS,
+  projectSeconds,
+} from "features/game/lib/timerDisplay";
+import { useNow } from "lib/utils/hooks/useNow";
+import { hasFeatureAccess } from "lib/flags";
+import { calculateCropProgress } from "./lib/calculateCropProgress";
+import {
+  getCropMachineFuelAt,
+  getCropMachinePackProgress,
+  getCropMachineSpeedAt,
+} from "./lib/cropMachineView";
+import {
+  type CropMachineState,
+  type MachineInterpreter,
   isCropPackReady,
+  useCropMachineLiveNow,
 } from "./lib/cropMachine";
 import { Box } from "components/ui/Box";
-import { ITEM_DETAILS } from "features/game/types/images";
+import {
+  ITEM_DETAILS,
+  getTranslatedItemName,
+} from "features/game/types/images";
 import { Label } from "components/ui/Label";
 import { InnerPanel, OuterPanel } from "components/ui/Panel";
 import { SUNNYSIDE } from "assets/sunnyside";
 import { millisecondsToString, secondsToString } from "lib/utils/time";
 import {
-  AddSeedsInput,
+  type AddSeedsInput,
   BASIC_CROP_MACHINE_SEEDS,
   CROP_EXTENSION_MOD_III_SEEDS,
   CROP_EXTENSION_MOD_II_SEEDS,
@@ -30,37 +48,44 @@ import {
   OIL_PER_HOUR_CONSUMPTION,
   calculateCropTime,
   getOilTimeInMillis,
-  getTotalOilMillisInMachine,
+  getPackSeedLimit,
 } from "features/game/events/landExpansion/supplyCropMachine";
+import { getTotalOilMillisInMachine } from "features/game/events/landExpansion/supplyCropMachineOil";
 import add from "assets/icons/plus.png";
 import { PIXEL_SCALE } from "features/game/lib/constants";
 import oilBarrel from "assets/icons/oil_barrel.webp";
 import { Button } from "components/ui/Button";
 import Decimal from "decimal.js-light";
-import { CROP_SEEDS, CropSeedName } from "features/game/types/crops";
-import { useActor, useSelector } from "@xstate/react";
+import { CROP_SEEDS, type CropSeedName } from "features/game/types/crops";
+import { useSelector } from "@xstate/react";
 import { _paused, _running, _idle } from "./CropMachine";
 import { Context } from "features/game/GameProvider";
-import { MachineState } from "features/game/lib/gameMachine";
+import type { MachineState } from "features/game/lib/gameMachine";
 import { ModalOverlay } from "components/ui/ModalOverlay";
 import lightning from "assets/icons/lightning.png";
 import { PackGrowthProgressBar } from "./components/PackGrowthProgressBar";
 import { TimeRemainingLabel } from "./components/TimeRemainingLabel";
 import { OilTank } from "./components/OilTank";
 import { formatNumber, setPrecision } from "lib/utils/formatNumber";
-import { isMobile } from "mobile-device-detect";
 import { getPackYieldAmount } from "features/game/events/landExpansion/harvestCropMachine";
-import { useNow } from "lib/utils/hooks/useNow";
+import { ConfirmationModal } from "components/ui/ConfirmationModal";
 
 interface Props {
   show: boolean;
+  /** The RESOLVED queue from `useCropMachineView` (derived timings substituted). */
   queue: CropMachineQueueItem[];
   unallocatedOilTime: number;
+  /** The stored building — the fuel/progress helpers derive from its anchors. */
+  machine: CropMachineBuilding;
+  windowed: boolean;
+  windows: BoostWindow[];
   growingCropPackIndex?: number;
   service: MachineInterpreter;
   onClose: () => void;
   onAddSeeds: (seeds: AddSeedsInput) => void;
   onHarvestPack: (packIndex: number) => void;
+  onHarvestAll: () => void;
+  onRemovePack: (packIndex: number) => void;
   onAddOil: (oil: number) => void;
 }
 
@@ -86,41 +111,71 @@ export const ALLOWED_SEEDS = (
 const _growingCropPackIndex = (state: CropMachineState) =>
   state.context.growingCropPackIndex;
 const _inventory = (state: MachineState) => state.context.state.inventory;
-
+const _state = (state: MachineState) => state.context.state;
+const _farmId = (state: MachineState) => state.context.farmId;
+const _farmActivity = (state: MachineState) => state.context.state.farmActivity;
 export const CropMachineModalContent: React.FC<Props> = ({
   show,
   queue,
   service,
   unallocatedOilTime,
+  machine,
+  windowed,
+  windows,
   onClose,
   onAddSeeds,
   onHarvestPack: onHarvestPack,
+  onHarvestAll,
+  onRemovePack,
   onAddOil,
 }) => {
   const { gameService } = useContext(Context);
-
-  const [
-    {
-      context: { state },
-    },
-  ] = useActor(gameService);
-
+  const state = useSelector(gameService, _state);
+  const now = useCropMachineLiveNow(queue, { enabled: show });
+  // `now` stops once every pack is ready, but under Weather the yield depends
+  // on the time (the insect plague), so the yield preview reads a live clock.
+  const weatherOn = hasFeatureAccess(state, "WEATHER");
+  const yieldNow = useNow({
+    live: show && weatherOn,
+    intervalMs: PRE_ACTION_TICK_MS,
+  });
+  const farmId = useSelector(gameService, _farmId);
   const growingCropPackIndex = useSelector(service, _growingCropPackIndex);
   const idle = useSelector(service, _idle);
   const running = useSelector(service, _running);
   const paused = useSelector(service, _paused);
   const inventory = useSelector(gameService, _inventory);
+  const farmActivity = useSelector(gameService, _farmActivity);
 
   const [selectedPackIndex, setSelectedPackIndex] = useState<number>(
     growingCropPackIndex ?? 0,
   );
   const [selectedSeed, setSelectedSeed] = useState<CropSeedName>();
   const [showOverlayScreen, setShowOverlayScreen] = useState<boolean>(false);
+  const [showHarvestAllConfirm, setShowHarvestAllConfirm] =
+    useState<boolean>(false);
   const [totalSeeds, setTotalSeeds] = useState(0);
   const [totalOil, setTotalOil] = useState(0);
-  const [tab, setTab] = useState(0);
+  type Tab = "cropMachine";
+  const [tab, setTab] = useState<Tab>("cropMachine");
 
   const { t } = useAppTranslation();
+
+  const packSeedLimit = useMemo(
+    () =>
+      selectedSeed
+        ? getPackSeedLimit({ state, seedName: selectedSeed })
+        : new Decimal(0),
+    [state, selectedSeed],
+  );
+  const seedBalance = selectedSeed
+    ? (inventory[selectedSeed] ?? new Decimal(0))
+    : new Decimal(0);
+  // Seed balances can carry a fractional remainder; the machine only
+  // accepts whole seeds, so the "All" button must not send a fraction.
+  const maxSupplyable = Math.floor(
+    Math.min(seedBalance.toNumber(), packSeedLimit.toNumber()),
+  );
 
   useLayoutEffect(() => {
     if (show) {
@@ -134,9 +189,19 @@ export const CropMachineModalContent: React.FC<Props> = ({
 
   const getProjectedOilTimeMillis = () => {
     const projectedOilTime = getOilTimeInMillis(totalOil, state);
+
+    // Windowed machine: the tank has no per-pack earmarks — its level derives
+    // from the settled anchors; getTotalOilMillisInMachine is legacy-only.
+    if (windowed) {
+      return (
+        getCropMachineFuelAt({ machine, windows, at: now }) + projectedOilTime
+      );
+    }
+
     const projectedTotalOilTime = getTotalOilMillisInMachine(
       queue,
       unallocatedOilTime + projectedOilTime,
+      now,
     );
 
     return projectedTotalOilTime;
@@ -195,9 +260,7 @@ export const CropMachineModalContent: React.FC<Props> = ({
   const canIncrementSeeds = () => {
     if (!selectedSeed) return false;
 
-    const seedBalance = inventory[selectedSeed] ?? new Decimal(0);
-
-    return totalSeeds + CROP_MACHINE_PLOTS(state) <= seedBalance.toNumber();
+    return totalSeeds + CROP_MACHINE_PLOTS(state) <= maxSupplyable;
   };
 
   const canIncrementOil = () => {
@@ -225,6 +288,12 @@ export const CropMachineModalContent: React.FC<Props> = ({
     setSelectedPackIndex(0);
   };
 
+  const handleHarvestAll = () => {
+    onHarvestAll();
+    setSelectedPackIndex(0);
+    setShowHarvestAllConfirm(false);
+  };
+
   const handleAddOil = () => {
     onAddOil(totalOil);
     setTotalOil(0);
@@ -237,19 +306,123 @@ export const CropMachineModalContent: React.FC<Props> = ({
   };
 
   const selectedPack = queue[selectedPackIndex];
+  const readyPackCount = queue.filter((pack) =>
+    isCropPackReady(pack, now),
+  ).length;
+
+  // The next supplied pack is always windowed (supplying converts the machine) —
+  // `calculateCropTime` never bakes the Tortoise in, so the pre-action preview
+  // projects the actual time through its window instead.
+  //
+  // A pack ALREADY in the queue is windowed only if it carries the per-pack
+  // MARKER. A legacy pack on a not-yet-converted machine still has the Tortoise
+  // baked into its stored schedule, so projecting it through the live window
+  // would count the shrine twice.
+  const selectedPackWindowed = selectedPack?.baseDurationMs !== undefined;
+
+  // Windows are sampled from the instant the pack actually GROWS, not from
+  // `now`: packs run sequentially, so a queued pack starts only once those
+  // ahead of it finish. Anchoring at `now` would credit it a window that will
+  // have expired by then (or miss one that only opens later).
+  const projectPackSeconds = (
+    seconds: number,
+    { windowed: isWindowed, at }: { windowed: boolean; at: number },
+  ) => (isWindowed ? projectSeconds({ seconds, windows, at }) : seconds);
+
+  // On a resolved windowed pack that has not begun, `startTime` IS its derived
+  // start (see `getResolvedCropMachineQueue`). A pack the fuel cannot reach has
+  // none — its start depends on a refuel and is unknowable — so fall back to now.
+  const selectedPackStartsAt = selectedPack?.startTime ?? now;
+
+  // A newly supplied pack joins the BACK of the queue, so it starts when
+  // everything already queued has finished. Any pack without a derived finish
+  // is stalled, which leaves that instant unknowable: fall back to now.
+  const nextPackStartsAt = useMemo(() => {
+    let startsAt = now;
+    for (const pack of queue) {
+      if (pack.readyAt === undefined) return now;
+      startsAt = Math.max(startsAt, pack.readyAt);
+    }
+    return startsAt;
+  }, [queue, now]);
+
+  // The machine's effective speed right now (1 unless a windowed pack is
+  // actively growing under a Tortoise window) — drives the ⚡ label.
+  const machineSpeed = windowed
+    ? getCropMachineSpeedAt({ machine, windows, at: now })
+    : 1;
+
+  // Fill-bar progress for the growing pack: WORK-based for a windowed pack
+  // (the bar fills faster while boosted), the legacy arithmetic otherwise.
+  const growingPackProgress =
+    selectedPackIndex === growingCropPackIndex && selectedPack
+      ? windowed
+        ? getCropMachinePackProgress({
+            machine,
+            index: selectedPackIndex,
+            windows,
+            at: now,
+          })
+        : calculateCropProgress({
+            startTime: selectedPack.startTime,
+            totalGrowTime: selectedPack.totalGrowTime,
+            readyAt: selectedPack.readyAt,
+            growsUntil: selectedPack.growsUntil,
+            growTimeRemaining: selectedPack.growTimeRemaining,
+            now,
+          })
+      : 0;
+
   const stackedQueue: (CropMachineQueueItem | null)[] = [
     ...queue,
-    ...new Array(MAX_QUEUE_SIZE(state) - queue.length).fill(null),
+    ...new Array(Math.max(0, MAX_QUEUE_SIZE(state) - queue.length)).fill(null),
   ];
 
   const allowedSeeds = ALLOWED_SEEDS(state.bumpkin, inventory);
+
+  const getInitialCounter = () => {
+    const cropName = selectedPack?.crop;
+    if (!cropName) return 0;
+    const cropHarvested = farmActivity[`${cropName} Harvested`] ?? 0;
+    // Look for earlier harvest of the same crop in packed queue if it hasn't been harvested yet
+
+    const readySameCrop = queue.filter(
+      (item) => item?.crop === cropName && item?.readyAt && item.readyAt < now,
+    );
+
+    const selectedIndexInReady = readySameCrop.findIndex(
+      (item) => item === selectedPack,
+    );
+    if (selectedIndexInReady < 0) return cropHarvested;
+
+    const sumOfSeeds = readySameCrop
+      .slice(0, selectedIndexInReady)
+      .reduce((acc, item) => acc + item.seeds, 0);
+
+    return cropHarvested + sumOfSeeds;
+  };
+
+  const initialCounter = getInitialCounter();
+
   const cropYield = selectedPack
-    ? (selectedPack.amount ?? getPackYieldAmount(state, selectedPack).amount)
+    ? (selectedPack.amount ??
+      getPackYieldAmount({
+        state,
+        pack: selectedPack,
+        createdAt: weatherOn ? yieldNow : now,
+        prngArgs: { farmId, initialCounter },
+      }).amount)
     : 0;
 
   return (
     <CloseButtonPanel
-      tabs={[{ icon: SUNNYSIDE.icons.seedling, name: t("cropMachine.name") }]}
+      tabs={[
+        {
+          id: "cropMachine",
+          icon: SUNNYSIDE.icons.seedling,
+          name: t("cropMachine.name"),
+        },
+      ]}
       currentTab={tab}
       setCurrentTab={setTab}
       onClose={onClose}
@@ -270,7 +443,13 @@ export const CropMachineModalContent: React.FC<Props> = ({
                     startTime={selectedPack.startTime as number}
                     totalGrowTime={selectedPack.totalGrowTime}
                     growTimeRemaining={selectedPack.growTimeRemaining}
+                    now={now}
                   />
+                  {machineSpeed > 1 && (
+                    <Label type="vibrant" icon={lightning}>
+                      {t("cropMachine.boosted")}
+                    </Label>
+                  )}
                   {paused && (
                     <Label type="default">{t("cropMachine.paused")}</Label>
                   )}
@@ -280,27 +459,17 @@ export const CropMachineModalContent: React.FC<Props> = ({
                 <Box image={ITEM_DETAILS[selectedPack.crop].image} />
                 <div className="flex flex-col justify-center space-y-1">
                   <span className="text-xs capitalize">
-                    {`${t("growing")} `}
-                    {selectedPack.crop === "Potato"
-                      ? `${selectedPack.crop}es`
-                      : `${selectedPack.crop}s`}
+                    {`${t("growing")} ${getTranslatedItemName(selectedPack.crop)}`}
                   </span>
                   {show && (
-                    <PackGrowthProgressBar
-                      paused={paused}
-                      growsUntil={selectedPack.growsUntil}
-                      startTime={selectedPack.startTime as number}
-                      totalGrowTime={selectedPack.totalGrowTime}
-                      readyAt={selectedPack.readyAt}
-                      growTimeRemaining={selectedPack.growTimeRemaining}
-                    />
+                    <PackGrowthProgressBar progress={growingPackProgress} />
                   )}
                 </div>
               </div>
             </div>
           )}
           {/* Harvest */}
-          {selectedPack && isCropPackReady(selectedPack) && (
+          {selectedPack && isCropPackReady(selectedPack, now) && (
             <div className="flex flex-col w-full">
               <div className="flex justify-between ml-2.5 mr-0.5 mt-1 mb-0.5">
                 <Label type="success" icon={SUNNYSIDE.icons.confirm}>
@@ -313,7 +482,7 @@ export const CropMachineModalContent: React.FC<Props> = ({
                 )}
               </div>
               <div className="flex w-full">
-                <Box image={ITEM_DETAILS[selectedPack.crop].image}></Box>
+                <Box image={ITEM_DETAILS[selectedPack.crop].image} />
                 <div className="flex flex-col justify-center space-y-1">
                   <span className="text-xs">
                     {t("cropMachine.totalSeeds", {
@@ -351,8 +520,8 @@ export const CropMachineModalContent: React.FC<Props> = ({
                           count={inventory[seed] ?? new Decimal(0)}
                           onClick={() => handlePickSeed(seed)}
                           secondaryImage={
-                            CROP_SEEDS[seed]?.yield
-                              ? ITEM_DETAILS[CROP_SEEDS[seed].yield!].image
+                            CROP_SEEDS[seed].yield
+                              ? ITEM_DETAILS[CROP_SEEDS[seed].yield].image
                               : undefined
                           }
                         />
@@ -375,7 +544,10 @@ export const CropMachineModalContent: React.FC<Props> = ({
                     <div className="flex justify-between w-full my-1">
                       <Label type="default">
                         {t("cropMachine.addSeeds", {
-                          seedType: selectedSeed.toLocaleLowerCase(),
+                          seedType:
+                            getTranslatedItemName(
+                              selectedSeed,
+                            ).toLocaleLowerCase(),
                         })}
                       </Label>
                       <Label
@@ -386,15 +558,20 @@ export const CropMachineModalContent: React.FC<Props> = ({
                         }
                       >
                         {t("cropMachine.availableInventory", {
-                          amount:
-                            (inventory[selectedSeed]?.toNumber() ?? 0) -
-                            totalSeeds,
+                          amount: maxSupplyable - totalSeeds,
                         })}
                       </Label>
                     </div>
                   </div>
                   <div className="flex w-full">
-                    <Box image={ITEM_DETAILS[selectedSeed].image} />
+                    <Box
+                      image={ITEM_DETAILS[selectedSeed].image}
+                      secondaryImage={
+                        CROP_SEEDS[selectedSeed].yield
+                          ? ITEM_DETAILS[CROP_SEEDS[selectedSeed].yield].image
+                          : undefined
+                      }
+                    />
                     <div className="flex w-full justify-between">
                       <div className="flex flex-col justify-center space-y-1 text-xs">
                         <span>
@@ -403,13 +580,19 @@ export const CropMachineModalContent: React.FC<Props> = ({
                         <span>
                           {t("cropMachine.growTime", {
                             time: secondsToString(
-                              calculateCropTime(
+                              projectPackSeconds(
+                                calculateCropTime(
+                                  {
+                                    type: selectedSeed,
+                                    amount: totalSeeds,
+                                  },
+                                  state,
+                                ).milliSeconds / 1000,
                                 {
-                                  type: selectedSeed,
-                                  amount: totalSeeds,
+                                  windowed: true,
+                                  at: nextPackStartsAt,
                                 },
-                                state,
-                              ).milliSeconds / 1000,
+                              ),
                               {
                                 length: "medium",
                                 isShortFormat: true,
@@ -425,9 +608,9 @@ export const CropMachineModalContent: React.FC<Props> = ({
                           onClick={() =>
                             decrementSeeds(CROP_MACHINE_PLOTS(state))
                           }
-                          className={isMobile ? "" : "px-2"}
+                          className="sm:px-2"
                         >
-                          <span className={isMobile ? "text-xs" : "text-sm"}>
+                          <span className="text-xs sm:text-sm">
                             {`-${CROP_MACHINE_PLOTS(state)}`}
                           </span>
                         </Button>
@@ -436,24 +619,20 @@ export const CropMachineModalContent: React.FC<Props> = ({
                             incrementSeeds(CROP_MACHINE_PLOTS(state))
                           }
                           disabled={!canIncrementSeeds()}
-                          className={isMobile ? "" : "px-2"}
+                          className="sm:px-2"
                         >
-                          <span className={isMobile ? "text-xs" : "text-sm"}>
+                          <span className="text-xs sm:text-sm">
                             {`+${CROP_MACHINE_PLOTS(state)}`}
                           </span>
                         </Button>
                         <Button
                           onClick={() =>
-                            incrementSeeds(
-                              (inventory[selectedSeed]?.toNumber() ?? 0) -
-                              totalSeeds,
-                            )
+                            incrementSeeds(maxSupplyable - totalSeeds)
                           }
                           disabled={!canIncrementSeeds()}
-                          className={`px-2 ${isMobile ? "" : "px-2"
-                            } w-auto min-w-min`}
+                          className={`px-2 w-auto min-w-min`}
                         >
-                          <span className={isMobile ? "text-xs" : "text-sm"}>
+                          <span className="text-xs sm:text-sm">
                             {t("cropMachine.all")}
                           </span>
                         </Button>
@@ -470,7 +649,7 @@ export const CropMachineModalContent: React.FC<Props> = ({
           {/* Not started */}
           {!!selectedPack &&
             selectedPackIndex !== growingCropPackIndex &&
-            !isCropPackReady(selectedPack) && (
+            !isCropPackReady(selectedPack, now) && (
               <div className="flex flex-col">
                 <Label type="warning" className="my-1 ml-0.5">
                   {t("cropMachine.notStartedYet")}
@@ -478,6 +657,7 @@ export const CropMachineModalContent: React.FC<Props> = ({
                 <div className="flex">
                   <Box
                     image={ITEM_DETAILS[`${selectedPack.crop} Seed`].image}
+                    secondaryImage={ITEM_DETAILS[selectedPack.crop].image}
                   />
                   <div className="flex flex-col justify-center text-xs space-y-1">
                     <span>
@@ -486,13 +666,20 @@ export const CropMachineModalContent: React.FC<Props> = ({
                     <span>
                       {t("cropMachine.growTime", {
                         time: secondsToString(
-                          calculateCropTime(
+                          projectPackSeconds(
+                            (selectedPack.baseDurationMs ??
+                              calculateCropTime(
+                                {
+                                  type: `${selectedPack.crop} Seed`,
+                                  amount: selectedPack.seeds,
+                                },
+                                state,
+                              ).milliSeconds) / 1000,
                             {
-                              type: `${selectedPack.crop} Seed`,
-                              amount: selectedPack.seeds,
+                              windowed: selectedPackWindowed,
+                              at: selectedPackStartsAt,
                             },
-                            state,
-                          ).milliSeconds / 1000,
+                          ),
                           {
                             length: "medium",
                             isShortFormat: true,
@@ -503,24 +690,39 @@ export const CropMachineModalContent: React.FC<Props> = ({
                     </span>
                   </div>
                 </div>
+                {(selectedPack.startTime === undefined ||
+                  selectedPack.startTime > now) && (
+                  <Button
+                    className="mt-2"
+                    onClick={() => onRemovePack(selectedPackIndex)}
+                  >
+                    {t("cropMachine.removePack")}
+                  </Button>
+                )}
               </div>
             )}
         </OuterPanel>
         {/* Queued packs */}
         <div className="flex flex-col">
-          <Label
-            type="default"
-            className="ml-1.5 mt-2 mb-1"
-            icon={SUNNYSIDE.icons.seedling}
-          >
-            {t("cropMachine.seedPacks")}
-          </Label>
-          <div
-            className="mt-1 grid gap-2 justify-start"
-            style={{
-              gridTemplateColumns: "repeat(5, max-content)",
-            }}
-          >
+          <div className="flex items-center justify-between mt-2 mb-1">
+            <Label
+              type="default"
+              className="ml-1.5"
+              icon={SUNNYSIDE.icons.seedling}
+            >
+              {t("cropMachine.seedPacks")}
+            </Label>
+            {/* Shown whatever pack is selected, once several are ready. */}
+            {readyPackCount > 1 && (
+              <Button
+                className="w-auto px-2 py-1 whitespace-nowrap"
+                onClick={() => setShowHarvestAllConfirm(true)}
+              >
+                {t("cropMachine.harvestAll", { count: readyPackCount })}
+              </Button>
+            )}
+          </div>
+          <div className="mt-1 flex flex-wrap gap-2 justify-start">
             {stackedQueue.map((item, index) => {
               return (
                 <PackBox
@@ -541,6 +743,9 @@ export const CropMachineModalContent: React.FC<Props> = ({
               stopped={paused || idle}
               queue={queue}
               unallocatedOilTime={unallocatedOilTime}
+              machine={machine}
+              windowed={windowed}
+              windows={windows}
               onAddOil={() => {
                 // Reset Oil Before showing Overlay to Prevent accidental adding
                 setTotalOil(0);
@@ -660,6 +865,18 @@ export const CropMachineModalContent: React.FC<Props> = ({
           </div>
         </InnerPanel>
       </ModalOverlay>
+      <ConfirmationModal
+        show={showHarvestAllConfirm}
+        onHide={() => setShowHarvestAllConfirm(false)}
+        messages={[
+          t("cropMachine.harvestAllConfirm", { count: readyPackCount }),
+        ]}
+        onCancel={() => setShowHarvestAllConfirm(false)}
+        onConfirm={handleHarvestAll}
+        confirmButtonLabel={t("cropMachine.harvestAll", {
+          count: readyPackCount,
+        })}
+      />
     </CloseButtonPanel>
   );
 };
@@ -669,9 +886,14 @@ export const CropMachineModal: React.FC<Props> = ({
   queue,
   service,
   unallocatedOilTime,
+  machine,
+  windowed,
+  windows,
   onClose,
   onAddSeeds,
   onHarvestPack: onHarvestPack,
+  onHarvestAll,
+  onRemovePack,
   onAddOil,
 }) => (
   <Modal show={show} onHide={onClose}>
@@ -679,10 +901,15 @@ export const CropMachineModal: React.FC<Props> = ({
       show={show}
       queue={queue}
       unallocatedOilTime={unallocatedOilTime}
+      machine={machine}
+      windowed={windowed}
+      windows={windows}
       service={service}
       onClose={onClose}
       onAddSeeds={onAddSeeds}
       onHarvestPack={onHarvestPack}
+      onHarvestAll={onHarvestAll}
+      onRemovePack={onRemovePack}
       onAddOil={onAddOil}
     />
   </Modal>
@@ -703,55 +930,56 @@ const PackBox: React.FC<{
   selectedPackIndex,
   setSelectedPackIndex,
 }) => {
-    const now = useNow({ live: true, autoEndAt: item?.readyAt });
-    const getQueueItemCountLabelType = (
-      packIndex: number,
-      itemReady: boolean,
-    ) => {
-      if (itemReady) return "success";
+  const now = useCropMachineLiveNow(item ? [item] : []);
+  const getQueueItemCountLabelType = (
+    packIndex: number,
+    itemReady: boolean,
+  ) => {
+    if (itemReady) return "success";
 
-      if (packIndex === growingCropPackIndex && paused) {
-        return "danger";
-      }
+    if (packIndex === growingCropPackIndex && paused) {
+      return "danger";
+    }
 
-      if (packIndex === growingCropPackIndex) return "info";
+    if (packIndex === growingCropPackIndex) return "info";
 
-      return "default";
-    };
+    return "default";
+  };
 
-    if (item === null)
-      return (
-        <Box
-          key={index}
-          image={add}
-          onClick={() => setSelectedPackIndex(index)}
-          isSelected={index === selectedPackIndex}
-        />
-      );
-
-    const isReady = item.readyAt && item.readyAt < now;
-
+  if (item === null)
     return (
       <Box
-        key={`${item.startTime}-${index}`}
-        isSelected={index === selectedPackIndex}
-        image={ITEM_DETAILS[`${item.crop} Seed`].image}
-        count={!isReady ? new Decimal(item.seeds) : undefined}
-        countLabelType={getQueueItemCountLabelType(index, !!isReady)}
-        overlayIcon={
-          <img
-            src={SUNNYSIDE.icons.confirm}
-            alt="confirm"
-            className="object-contain absolute z-10"
-            style={{
-              width: `${PIXEL_SCALE * 8}px`,
-              bottom: `${0.5}px`,
-              right: `${0.5}px`,
-            }}
-          />
-        }
-        showOverlay={!!isReady}
+        key={index}
+        image={add}
         onClick={() => setSelectedPackIndex(index)}
+        isSelected={index === selectedPackIndex}
       />
     );
-  };
+
+  const isReady = item.readyAt && item.readyAt < now;
+
+  return (
+    <Box
+      key={`${item.startTime}-${index}`}
+      isSelected={index === selectedPackIndex}
+      image={ITEM_DETAILS[`${item.crop} Seed`].image}
+      secondaryImage={ITEM_DETAILS[item.crop].image}
+      count={!isReady ? new Decimal(item.seeds) : undefined}
+      countLabelType={getQueueItemCountLabelType(index, !!isReady)}
+      overlayIcon={
+        <img
+          src={SUNNYSIDE.icons.confirm}
+          alt="confirm"
+          className="object-contain absolute z-10"
+          style={{
+            width: `${PIXEL_SCALE * 8}px`,
+            bottom: `${0.5}px`,
+            right: `${0.5}px`,
+          }}
+        />
+      }
+      showOverlay={!!isReady}
+      onClick={() => setSelectedPackIndex(index)}
+    />
+  );
+};

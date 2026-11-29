@@ -3,13 +3,13 @@ import {
   cancelQueuedRecipe,
   getCurrentCookingItem,
 } from "./cancelQueuedRecipe";
-import {
+import type {
   BuildingProduct,
   GameState,
   Inventory,
   PlacedItem,
 } from "features/game/types/game";
-import { CookableName, COOKABLES } from "features/game/types/consumables";
+import { type CookableName, COOKABLES } from "features/game/types/consumables";
 import { cook, getOilConsumption } from "./cook";
 import { EXPIRY_COOLDOWNS } from "features/game/lib/collectibleBuilt";
 import { choseSkill } from "./choseSkill";
@@ -137,6 +137,52 @@ describe("cancelQueuedRecipe", () => {
       }),
     ).toThrow(
       `Recipe ${queueItem.name} with readyAt ${carrotCakeReadyAt} is currently being cooked`,
+    );
+  });
+
+  it("throws an error if the recipe has already finished cooking", () => {
+    const now = new Date("2025-01-01").getTime();
+    // A finished-but-uncollected head. It is NOT the "currently cooking" item
+    // (that is the first not-ready recipe, Cornbread), so it slips past that
+    // guard. Cancelling it used to strip the head anchor and leave the promoted
+    // recipe as a startless windowed head — the stuck-at-0-secs kitchen bug.
+    const finishedHead = {
+      name: "Honey Cake",
+      readyAt: now - 1000,
+    } as BuildingProduct;
+
+    expect(() =>
+      cancelQueuedRecipe({
+        state: {
+          ...INITIAL_FARM,
+          buildings: {
+            Bakery: [
+              {
+                id: "1",
+                coordinates: { x: 0, y: 0 },
+                readyAt: 0,
+                createdAt: 0,
+                crafting: [
+                  finishedHead,
+                  {
+                    name: "Cornbread",
+                    readyAt: now + 1000,
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        action: {
+          type: "recipe.cancelled",
+          buildingName: "Bakery",
+          buildingId: "1",
+          queueItem: finishedHead,
+        },
+        createdAt: now,
+      }),
+    ).toThrow(
+      `Recipe ${finishedHead.name} has already finished cooking and cannot be cancelled`,
     );
   });
 
@@ -605,6 +651,7 @@ describe("cancelQueuedRecipe", () => {
 
     const stateAfterCapreseSaladQueued = cook({
       state,
+      farmId: 1,
       action: {
         type: "recipe.cooked",
         buildingId: "1",
@@ -640,6 +687,139 @@ describe("cancelQueuedRecipe", () => {
     expect(cancelledState.inventory.Tomato).toEqual(new Decimal(25));
     expect(cancelledState.inventory.Kale).toEqual(new Decimal(20));
   });
+
+  it("refunds ingredients at the Double Nom rank stored on the recipe, not the live rank", () => {
+    const now = new Date("2025-01-01").getTime();
+
+    const state: GameState = {
+      ...INITIAL_FARM,
+      inventory: {
+        Egg: new Decimal(0),
+      },
+      bumpkin: {
+        ...INITIAL_FARM.bumpkin,
+        // Live rank is 1, but the queued recipe was cooked at rank 3
+        skills: { "Double Nom": 1 },
+      },
+      buildings: {
+        "Fire Pit": [
+          {
+            id: "1",
+            coordinates: { x: 0, y: 0 },
+            readyAt: 0,
+            createdAt: 0,
+            crafting: [
+              {
+                name: "Boiled Eggs",
+                readyAt: now + 60 * 1000, // currently cooking
+              },
+              {
+                name: "Boiled Eggs",
+                readyAt: now + 120 * 1000, // queued (cancellable)
+                skills: { "Double Nom": 3 },
+              },
+            ],
+          },
+        ],
+      },
+    };
+
+    const queuedItem = state.buildings["Fire Pit"]?.[0]?.crafting?.[1];
+
+    const cancelledState = cancelQueuedRecipe({
+      state,
+      action: {
+        type: "recipe.cancelled",
+        buildingName: "Fire Pit",
+        buildingId: "1",
+        queueItem: queuedItem as BuildingProduct,
+      },
+      createdAt: now,
+    });
+
+    // Boiled Eggs base 10 Egg x4 (Double Nom rank 3 stored on the recipe)
+    expect(cancelledState.inventory.Egg).toEqual(new Decimal(40));
+  });
+});
+
+// `baseDurationMs` is snapshotted at cook time, like the Double Nom rank. Rewriting
+// the queue must not re-derive it from today's permanent boosts, or swapping a
+// wearable and cancelling something unrelated silently lengthens what is queued.
+describe("recalculateQueue snapshot handling", () => {
+  const now = Date.now();
+  const HOUR = 60 * 60 * 1000;
+  const SNAPSHOT = 12_345;
+
+  const cancelSecond = () =>
+    cancelQueuedRecipe({
+      state: {
+        ...INITIAL_FARM,
+        buildings: {
+          "Fire Pit": [
+            {
+              id: "1",
+              coordinates: { x: 0, y: 0 },
+              readyAt: 0,
+              createdAt: 0,
+              crafting: [
+                {
+                  id: "cooking",
+                  name: "Boiled Eggs",
+                  startedAt: now,
+                  baseDurationMs: 1 * HOUR,
+                  readyAt: now + 1 * HOUR,
+                },
+                {
+                  id: "doomed",
+                  name: "Mashed Potato",
+                  baseDurationMs: 1 * HOUR,
+                  readyAt: now + 2 * HOUR,
+                },
+                {
+                  // Already windowed: its duration was fixed when it was queued.
+                  id: "windowed",
+                  name: "Mashed Potato",
+                  baseDurationMs: SNAPSHOT,
+                  readyAt: now + 2 * HOUR + SNAPSHOT,
+                },
+                {
+                  // Legacy: no marker, so it SHOULD be migrated on rewrite.
+                  id: "legacy",
+                  name: "Mashed Potato",
+                  readyAt: now + 3 * HOUR,
+                },
+              ],
+            },
+          ],
+        },
+      },
+      action: {
+        type: "recipe.cancelled",
+        buildingName: "Fire Pit",
+        buildingId: "1",
+        queueItem: {
+          id: "doomed",
+          name: "Mashed Potato",
+          baseDurationMs: 1 * HOUR,
+          readyAt: now + 2 * HOUR,
+        },
+      },
+      createdAt: now,
+    });
+
+  it("keeps a queued recipe's snapshotted baseDurationMs", () => {
+    const queue = cancelSecond().buildings["Fire Pit"]?.[0].crafting ?? [];
+    const windowed = queue.find((recipe) => recipe.id === "windowed");
+
+    expect(windowed?.baseDurationMs).toEqual(SNAPSHOT);
+  });
+
+  it("still migrates a legacy recipe it rewrites", () => {
+    const queue = cancelSecond().buildings["Fire Pit"]?.[0].crafting ?? [];
+    const legacy = queue.find((recipe) => recipe.id === "legacy");
+
+    expect(legacy?.baseDurationMs).toBeGreaterThan(0);
+  });
 });
 
 describe("getCurrentCookingItem", () => {
@@ -672,11 +852,162 @@ describe("getCurrentCookingItem", () => {
     const item = getCurrentCookingItem({
       building,
       createdAt: now,
+      game: INITIAL_FARM,
     });
 
+    // The Cornbread at index 0 is already done, so the first Carrot Cake is cooking.
     expect(item).toEqual({
-      name: "Carrot Cake",
+      index: 1,
+      recipe: { name: "Carrot Cake", readyAt: carrotCakeOneReadyAt },
       readyAt: carrotCakeOneReadyAt,
     });
+  });
+
+  it("picks the recipe the WINDOWS say is cooking, not the stored cache", () => {
+    const now = new Date("2025-01-01").getTime();
+    const HOUR = 60 * 60 * 1000;
+
+    const building: PlacedItem = {
+      id: "1",
+      coordinates: { x: 0, y: 0 },
+      readyAt: 0,
+      createdAt: 0,
+      crafting: [
+        {
+          id: "done",
+          name: "Boiled Eggs" as CookableName,
+          startedAt: now - 1 * HOUR,
+          baseDurationMs: 1 * HOUR,
+          // Stale: 1h of work at 2x finished an hour ago.
+          readyAt: now + 1 * HOUR,
+        },
+        {
+          id: "next",
+          name: "Boiled Eggs" as CookableName,
+          baseDurationMs: 4 * HOUR,
+          readyAt: now + 5 * HOUR,
+        },
+      ],
+    };
+
+    const item = getCurrentCookingItem({
+      building,
+      createdAt: now,
+      game: {
+        ...INITIAL_FARM,
+        collectibles: {
+          ...INITIAL_FARM.collectibles,
+          "Gourmet Hourglass": [
+            {
+              id: "1",
+              coordinates: { x: 1, y: 1 },
+              createdAt: now - 1 * HOUR,
+              readyAt: now - 1 * HOUR,
+            },
+          ],
+        },
+      },
+    });
+
+    expect(item?.index).toEqual(1);
+    expect(item?.recipe.id).toEqual("next");
+  });
+});
+
+describe("cancelQueuedRecipe (oil by the clock)", () => {
+  const HOUR = 60 * 60 * 1000;
+  const T0 = Date.now();
+
+  const lazy = (fields: Partial<BuildingProduct>): BuildingProduct => ({
+    name: "Fermented Fish",
+    oilBoost: 0.4,
+    readyAt: 0,
+    ...fields,
+  });
+
+  const deliFarm = (base: GameState, deli: Partial<PlacedItem>): GameState => ({
+    ...base,
+    buildings: {
+      Deli: [
+        {
+          id: "1",
+          coordinates: { x: 0, y: 0 },
+          createdAt: 0,
+          readyAt: 0,
+          oil: 20,
+          oilSettledAt: T0,
+          ...deli,
+        },
+      ],
+    },
+  });
+
+  it("leaves temporary boosts out of a migrated recipe, so they apply once", () => {
+    const state = cancelQueuedRecipe({
+      state: {
+        ...deliFarm(INITIAL_FARM, {
+          oil: 0,
+          crafting: [
+            lazy({ id: "a", startedAt: T0, baseDurationMs: 6 * HOUR }),
+            lazy({ id: "b", baseDurationMs: 10 * HOUR }),
+            // Queued before the building converted: no baseDurationMs yet.
+            { id: "c", name: "Fermented Fish", readyAt: T0 + 40 * HOUR },
+          ],
+        }),
+        collectibles: {
+          "Legendary Shrine": [
+            {
+              id: "1",
+              coordinates: { x: 5, y: 5 },
+              createdAt: T0,
+              readyAt: T0,
+            },
+          ],
+        },
+      },
+      action: {
+        type: "recipe.cancelled",
+        buildingName: "Deli",
+        buildingId: "1",
+        queueItem: lazy({ id: "b" }),
+      },
+      createdAt: T0 + HOUR,
+    });
+
+    const migrated = state.buildings.Deli?.[0].crafting?.[1];
+    expect(migrated?.baseDurationMs).toEqual(
+      COOKABLES["Fermented Fish"].cookingSeconds * 1000,
+    );
+  });
+
+  it("gives the oil the cancelled recipe would have used to the one behind it", () => {
+    const state = cancelQueuedRecipe({
+      state: deliFarm(INITIAL_FARM, {
+        oil: 5, // 6h of oil
+        crafting: [
+          lazy({ id: "a", startedAt: T0, baseDurationMs: 6 * HOUR }),
+          lazy({ id: "b", baseDurationMs: 10 * HOUR }),
+          lazy({ id: "c", baseDurationMs: 10 * HOUR }),
+        ],
+      }),
+      action: {
+        type: "recipe.cancelled",
+        buildingName: "Deli",
+        buildingId: "1",
+        queueItem: lazy({ id: "b" }),
+      },
+      createdAt: T0 + HOUR,
+    });
+
+    const deli = state.buildings.Deli?.[0];
+    // Nothing comes back for b: it had not started, so it had burned none. 1h of
+    // cooking burned 20 / 24.
+    expect(deli?.oil).toBeCloseTo(5 - 20 / 24);
+    // a finishes at 3.6h; c gets the last 2.4h of oil (4h of work) and cooks the
+    // other 6h at normal speed.
+    expect(deli?.crafting?.map((recipe) => recipe.readyAt)).toEqual([
+      T0 + 3.6 * HOUR,
+      T0 + 12 * HOUR,
+    ]);
   });
 });

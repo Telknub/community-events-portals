@@ -2,12 +2,24 @@ import Decimal from "decimal.js-light";
 import { claimProduce } from "./claimProduce";
 import { INITIAL_FARM } from "features/game/lib/constants";
 import { ANIMAL_SLEEP_DURATION } from "./feedAnimal";
-import { GameState } from "features/game/types/game";
+import type { Animal, GameState } from "features/game/types/game";
+import { makeAnimalBuilding } from "features/game/lib/animals";
+
+/**
+ * INITIAL_FARM ships animal buildings EMPTY - `constructBuilding` seeds the
+ * starter herd - so these tests, which assume a farm that already has animals,
+ * build one explicitly.
+ */
+const FARM_WITH_HERDS: GameState = {
+  ...INITIAL_FARM,
+  henHouse: makeAnimalBuilding("Hen House"),
+  barn: makeAnimalBuilding("Barn"),
+};
 
 describe("claimProduce", () => {
   const now = Date.now();
   const GAME_STATE: GameState = {
-    ...INITIAL_FARM,
+    ...FARM_WITH_HERDS,
     buildings: {
       "Hen House": [
         {
@@ -101,6 +113,48 @@ describe("claimProduce", () => {
     expect(state.henHouse.animals[chickenId].state).toBe("idle");
     expect(state.henHouse.animals[chickenId].experience).toBe(60);
     expect(state.inventory.Egg).toStrictEqual(new Decimal(2));
+  });
+
+  it("applies Salt Lick (+5% produce) and decrements feed buff charges", () => {
+    const chickenId = "xyz";
+
+    const state = claimProduce({
+      createdAt: now,
+      state: {
+        ...GAME_STATE,
+        inventory: {
+          Egg: new Decimal(1),
+        },
+        henHouse: {
+          ...GAME_STATE.henHouse,
+          animals: {
+            [chickenId]: {
+              id: chickenId,
+              type: "Chicken",
+              createdAt: 0,
+              state: "ready",
+              experience: 60,
+              asleepAt: 0,
+              awakeAt: 0,
+              lovedAt: 0,
+              item: "Petting Hand",
+              feedBuff: { name: "Salt Lick", harvestsRemaining: 3 },
+            },
+          },
+        },
+      },
+      action: {
+        type: "produce.claimed",
+        animal: "Chicken",
+        id: chickenId,
+      },
+    });
+
+    expect(state.inventory.Egg).toStrictEqual(new Decimal("2.05"));
+    expect(state.henHouse.animals[chickenId].feedBuff).toEqual({
+      name: "Salt Lick",
+      harvestsRemaining: 2,
+    });
   });
 
   it("throws an error if animal is not in ready state", () => {
@@ -309,6 +363,49 @@ describe("claimProduce", () => {
     expect(newState.inventory.Egg).toEqual(new Decimal(1.2));
   });
 
+  it("gives +0.1 eggs for chickens when a Squid Chicken is placed", () => {
+    const chickenId = "123";
+
+    const newState = claimProduce({
+      state: {
+        ...GAME_STATE,
+        inventory: {
+          "Squid Chicken": new Decimal(1),
+        },
+        collectibles: {
+          "Squid Chicken": [
+            {
+              id: "squid",
+              createdAt: now,
+              coordinates: { x: 0, y: 0 },
+              readyAt: now,
+            },
+          ],
+        },
+        henHouse: {
+          ...GAME_STATE.henHouse,
+          animals: {
+            [chickenId]: {
+              id: chickenId,
+              type: "Chicken",
+              createdAt: 0,
+              state: "ready",
+              experience: 60,
+              asleepAt: 0,
+              awakeAt: 0,
+              lovedAt: 0,
+              item: "Petting Hand",
+            },
+          },
+        },
+      },
+      action: { type: "produce.claimed", animal: "Chicken", id: chickenId },
+      createdAt: now,
+    });
+
+    expect(newState.inventory.Egg).toEqual(new Decimal(1.1));
+  });
+
   it("gives +0.25 yield for all produce for chickens when a Cattlegrim is being worn", () => {
     const chickenId = "123";
 
@@ -388,6 +485,215 @@ describe("claimProduce", () => {
     expect(state.henHouse.animals["0"].awakeAt).toEqual(boostedAwakeAt);
   });
 
+  it("reduces the sleep time by 2.5% if a Flamingo Chicken is placed and ready", () => {
+    const state = claimProduce({
+      createdAt: now,
+      state: {
+        ...GAME_STATE,
+        inventory: {
+          "Flamingo Chicken": new Decimal(1),
+        },
+        collectibles: {
+          "Flamingo Chicken": [
+            {
+              coordinates: { x: 0, y: 0 },
+              createdAt: 0,
+              id: "1",
+              readyAt: 0,
+            },
+          ],
+        },
+        henHouse: {
+          ...GAME_STATE.henHouse,
+          animals: {
+            "0": {
+              ...GAME_STATE.henHouse.animals["0"],
+              state: "ready",
+              experience: 60,
+            },
+          },
+        },
+      },
+      action: {
+        type: "produce.claimed",
+        animal: "Chicken",
+        id: "0",
+      },
+    });
+
+    const boostedAwakeAt = now + ANIMAL_SLEEP_DURATION * 0.975;
+
+    expect(state.henHouse.animals["0"].awakeAt).toEqual(boostedAwakeAt);
+  });
+
+  it("gives +0.1 eggs for chickens when an Ascended Chicken is placed", () => {
+    const chickenId = "123";
+
+    const newState = claimProduce({
+      state: {
+        ...GAME_STATE,
+        inventory: {
+          "Ascended Chicken": new Decimal(1),
+        },
+        collectibles: {
+          "Ascended Chicken": [
+            {
+              id: "ascended",
+              createdAt: now,
+              coordinates: { x: 0, y: 0 },
+              readyAt: now,
+            },
+          ],
+        },
+        henHouse: {
+          ...GAME_STATE.henHouse,
+          animals: {
+            [chickenId]: {
+              id: chickenId,
+              type: "Chicken",
+              createdAt: 0,
+              state: "ready",
+              experience: 60,
+              asleepAt: 0,
+              awakeAt: 0,
+              lovedAt: 0,
+              item: "Petting Hand",
+            },
+          },
+        },
+      },
+      action: { type: "produce.claimed", animal: "Chicken", id: chickenId },
+      createdAt: now,
+    });
+
+    expect(newState.inventory.Egg).toEqual(new Decimal(1.1));
+  });
+
+  it("does not boost eggs when an Ascended Chicken is only in the inventory", () => {
+    const chickenId = "123";
+
+    const newState = claimProduce({
+      state: {
+        ...GAME_STATE,
+        inventory: {
+          "Ascended Chicken": new Decimal(1),
+        },
+        henHouse: {
+          ...GAME_STATE.henHouse,
+          animals: {
+            [chickenId]: {
+              id: chickenId,
+              type: "Chicken",
+              createdAt: 0,
+              state: "ready",
+              experience: 60,
+              asleepAt: 0,
+              awakeAt: 0,
+              lovedAt: 0,
+              item: "Petting Hand",
+            },
+          },
+        },
+      },
+      action: { type: "produce.claimed", animal: "Chicken", id: chickenId },
+      createdAt: now,
+    });
+
+    expect(newState.inventory.Egg).toEqual(new Decimal(1));
+  });
+
+  it("gives +0.05 Wool for sheep when Ascended Sheep is placed", () => {
+    const sheepId = "123";
+
+    const newState = claimProduce({
+      state: {
+        ...GAME_STATE,
+        inventory: {
+          "Ascended Sheep": new Decimal(1),
+        },
+        collectibles: {
+          "Ascended Sheep": [
+            {
+              id: "ascended-1",
+              createdAt: now,
+              coordinates: { x: 0, y: 0 },
+              readyAt: now,
+            },
+          ],
+        },
+        barn: {
+          ...GAME_STATE.barn,
+          animals: {
+            [sheepId]: {
+              id: sheepId,
+              type: "Sheep",
+              createdAt: 0,
+              state: "ready",
+              experience: 240,
+              asleepAt: 0,
+              lovedAt: 0,
+              item: "Petting Hand",
+              awakeAt: 0,
+            },
+          },
+        },
+      },
+      action: { type: "produce.claimed", animal: "Sheep", id: sheepId },
+      createdAt: now,
+    });
+
+    expect(newState.inventory.Wool).toEqual(new Decimal(1.05));
+  });
+
+  it("reduces cow sleep time by 2.5% when an Ascended Cow is placed", () => {
+    const cowId = "123";
+
+    const state = claimProduce({
+      createdAt: now,
+      state: {
+        ...GAME_STATE,
+        inventory: {
+          "Ascended Cow": new Decimal(1),
+        },
+        collectibles: {
+          "Ascended Cow": [
+            {
+              coordinates: { x: 0, y: 0 },
+              createdAt: 0,
+              id: "1",
+              readyAt: 0,
+            },
+          ],
+        },
+        barn: {
+          ...GAME_STATE.barn,
+          animals: {
+            [cowId]: {
+              id: cowId,
+              type: "Cow",
+              createdAt: 0,
+              state: "ready",
+              experience: 360,
+              asleepAt: 0,
+              lovedAt: 0,
+              item: "Petting Hand",
+              awakeAt: 0,
+            },
+          },
+        },
+      },
+      action: {
+        type: "produce.claimed",
+        animal: "Cow",
+        id: cowId,
+      },
+    });
+
+    const boostedAwakeAt = now + ANIMAL_SLEEP_DURATION * 0.975;
+
+    expect(state.barn.animals[cowId].awakeAt).toEqual(boostedAwakeAt);
+  });
+
   it("gives +0.25 yield for all produce for cows when a Cattlegrim is being worn", () => {
     const cowId = "123";
 
@@ -424,6 +730,50 @@ describe("claimProduce", () => {
 
     expect(newState.inventory.Milk).toEqual(new Decimal(1.25));
     expect(newState.inventory.Leather).toEqual(new Decimal(1.25));
+  });
+
+  it("gives +0.1 yield for Milk for cows when a Spa Cow is placed", () => {
+    const cowId = "123";
+
+    const newState = claimProduce({
+      state: {
+        ...GAME_STATE,
+        inventory: {
+          "Spa Cow": new Decimal(1),
+        },
+        collectibles: {
+          "Spa Cow": [
+            {
+              coordinates: { x: 0, y: 0 },
+              createdAt: 0,
+              id: "1",
+              readyAt: 0,
+            },
+          ],
+        },
+        barn: {
+          ...GAME_STATE.barn,
+          animals: {
+            [cowId]: {
+              id: cowId,
+              type: "Cow",
+              createdAt: 0,
+              state: "ready",
+              experience: 360,
+              asleepAt: 0,
+              awakeAt: 0,
+              lovedAt: 0,
+              item: "Petting Hand",
+            },
+          },
+        },
+      },
+      action: { type: "produce.claimed", animal: "Cow", id: cowId },
+      createdAt: now,
+    });
+
+    expect(newState.inventory.Milk).toEqual(new Decimal(1.1));
+    expect(newState.inventory.Leather).toEqual(new Decimal(1));
   });
 
   it("gives +0.5 yield for Milk for cows when a Milk Apron is being worn", () => {
@@ -2036,127 +2386,152 @@ describe("claimProduce", () => {
     expect(state.inventory.Wool).toEqual(new Decimal(1.1));
   });
 
-  it("reduces the sleep time by 25% if a Collie Shrine is placed and ready", () => {
-    const state = claimProduce({
-      state: {
-        ...INITIAL_FARM,
-        buildings: {
-          Barn: [
-            {
-              id: "barn",
-              readyAt: now,
-              createdAt: now,
-              coordinates: { x: 0, y: 0 },
+  // The two pet shrines are the only TEMPORARY sleep boosts, so they leave the
+  // baked duration entirely and are derived from windows instead (see the
+  // windowed describe below).
+  describe("sleep boosts (pet shrines)", () => {
+    it("speeds up Sheep sleep 1.35x if a Collie Shrine is placed and ready", () => {
+      const state = claimProduce({
+        state: {
+          ...FARM_WITH_HERDS,
+          buildings: {
+            Barn: [
+              {
+                id: "barn",
+                readyAt: now,
+                createdAt: now,
+                coordinates: { x: 0, y: 0 },
+              },
+            ],
+          },
+          barn: {
+            level: 3,
+            animals: {
+              "0": {
+                ...FARM_WITH_HERDS.barn.animals["0"],
+                state: "ready",
+                type: "Sheep",
+                experience: 60,
+              },
             },
-          ],
+          },
+          collectibles: {
+            "Collie Shrine": [
+              {
+                id: "collie",
+                readyAt: now,
+                createdAt: now,
+                coordinates: { x: 0, y: 0 },
+              },
+            ],
+          },
         },
-        barn: {
-          level: 3,
-          animals: {
-            "0": {
-              ...INITIAL_FARM.barn.animals["0"],
-              state: "ready",
-              type: "Sheep",
-              experience: 60,
+        action: {
+          type: "produce.claimed",
+          animal: "Sheep",
+          id: "0",
+        },
+        createdAt: now,
+      });
+
+      expect(state.barn.animals["0"].baseDurationMs).toEqual(
+        ANIMAL_SLEEP_DURATION,
+      );
+      expect(state.barn.animals["0"].awakeAt).toEqual(
+        now + ANIMAL_SLEEP_DURATION / 1.35,
+      );
+    });
+    it("does not speed up chicken sleep if a Collie Shrine is placed and ready", () => {
+      const state = claimProduce({
+        state: {
+          ...FARM_WITH_HERDS,
+          buildings: {
+            "Hen House": [
+              {
+                id: "henHouse",
+                readyAt: now,
+                createdAt: now,
+                coordinates: { x: 0, y: 0 },
+              },
+            ],
+          },
+          henHouse: {
+            level: 3,
+            animals: {
+              "0": {
+                ...FARM_WITH_HERDS.henHouse.animals["0"],
+                state: "ready",
+                type: "Chicken",
+                experience: 60,
+              },
+            },
+          },
+          collectibles: {
+            "Collie Shrine": [
+              {
+                id: "collie",
+                readyAt: now,
+                createdAt: now,
+                coordinates: { x: 0, y: 0 },
+              },
+            ],
+          },
+        },
+        action: {
+          type: "produce.claimed",
+          animal: "Chicken",
+          id: "0",
+        },
+        createdAt: now,
+      });
+
+      expect(state.henHouse.animals["0"].awakeAt).toEqual(
+        now + ANIMAL_SLEEP_DURATION,
+      );
+    });
+  });
+
+  describe("windowed sleep", () => {
+    const sleepingChicken = (game: GameState) =>
+      claimProduce({
+        state: {
+          ...game,
+          buildings: {
+            "Hen House": [
+              {
+                id: "henHouse",
+                readyAt: now,
+                createdAt: now,
+                coordinates: { x: 0, y: 0 },
+              },
+            ],
+          },
+          henHouse: {
+            level: 3,
+            animals: {
+              "0": {
+                ...FARM_WITH_HERDS.henHouse.animals["0"],
+                state: "ready",
+                type: "Chicken",
+                experience: 60,
+              },
             },
           },
         },
-        collectibles: {
-          "Collie Shrine": [
-            {
-              id: "collie",
-              readyAt: now,
-              createdAt: now,
-              coordinates: { x: 0, y: 0 },
-            },
-          ],
-        },
-      },
-      action: {
-        type: "produce.claimed",
-        animal: "Sheep",
-        id: "0",
-      },
-      createdAt: now,
+        action: { type: "produce.claimed", animal: "Chicken", id: "0" },
+        createdAt: now,
+      }).henHouse.animals["0"];
+
+    it("stores the real asleepAt + a permanent-only baseDurationMs", () => {
+      const animal = sleepingChicken(FARM_WITH_HERDS);
+
+      expect(animal.asleepAt).toEqual(now);
+      expect(animal.baseDurationMs).toEqual(ANIMAL_SLEEP_DURATION);
     });
 
-    expect(state.barn.animals["0"].awakeAt).toEqual(
-      now + ANIMAL_SLEEP_DURATION * 0.75,
-    );
-  });
-  it("does not reduce the sleep time of chickens by 25% if a Collie Shrine is placed and ready", () => {
-    const state = claimProduce({
-      state: {
-        ...INITIAL_FARM,
-        buildings: {
-          "Hen House": [
-            {
-              id: "henHouse",
-              readyAt: now,
-              createdAt: now,
-              coordinates: { x: 0, y: 0 },
-            },
-          ],
-        },
-        henHouse: {
-          level: 3,
-          animals: {
-            "0": {
-              ...INITIAL_FARM.henHouse.animals["0"],
-              state: "ready",
-              type: "Chicken",
-              experience: 60,
-            },
-          },
-        },
-        collectibles: {
-          "Collie Shrine": [
-            {
-              id: "collie",
-              readyAt: now,
-              createdAt: now,
-              coordinates: { x: 0, y: 0 },
-            },
-          ],
-        },
-      },
-      action: {
-        type: "produce.claimed",
-        animal: "Chicken",
-        id: "0",
-      },
-      createdAt: now,
-    });
-
-    expect(state.henHouse.animals["0"].awakeAt).toEqual(
-      now + ANIMAL_SLEEP_DURATION,
-    );
-  });
-  it("reduces the sleep time of chickens by 25% if a Bantam Shrine is placed and ready", () => {
-    const state = claimProduce({
-      state: {
-        ...INITIAL_FARM,
-        buildings: {
-          "Hen House": [
-            {
-              id: "henHouse",
-              readyAt: now,
-              createdAt: now,
-              coordinates: { x: 0, y: 0 },
-            },
-          ],
-        },
-        henHouse: {
-          level: 3,
-          animals: {
-            "0": {
-              ...INITIAL_FARM.henHouse.animals["0"],
-              state: "ready",
-              type: "Chicken",
-              experience: 60,
-            },
-          },
-        },
+    it("leaves the Bantam Shrine out of baseDurationMs and caches the projection", () => {
+      const animal = sleepingChicken({
+        ...FARM_WITH_HERDS,
         collectibles: {
           "Bantam Shrine": [
             {
@@ -2167,17 +2542,333 @@ describe("claimProduce", () => {
             },
           ],
         },
-      },
-      action: {
-        type: "produce.claimed",
-        animal: "Chicken",
-        id: "0",
-      },
+      });
+
+      expect(animal.baseDurationMs).toEqual(ANIMAL_SLEEP_DURATION);
+      expect(animal.awakeAt).toEqual(now + ANIMAL_SLEEP_DURATION / 1.35);
+    });
+  });
+});
+
+describe("claimProduce: Mud", () => {
+  const now = Date.now();
+
+  const claim = (mud: Animal["mud"], feedBuff?: Animal["feedBuff"]) =>
+    claimProduce({
       createdAt: now,
+      state: {
+        ...INITIAL_FARM,
+        buildings: {
+          ...INITIAL_FARM.buildings,
+          Pigpen: [
+            { coordinates: { x: 0, y: 0 }, createdAt: 0, id: "0", readyAt: 0 },
+          ],
+        },
+        pigpen: {
+          level: 1,
+          animals: {
+            "1": {
+              id: "1",
+              type: "Pig",
+              createdAt: 0,
+              state: "ready",
+              experience: 200,
+              asleepAt: 0,
+              awakeAt: 0,
+              lovedAt: 0,
+              item: "Petting Hand",
+              mud,
+              feedBuff,
+            },
+          },
+        },
+      },
+      action: { type: "produce.claimed", animal: "Pig", id: "1" },
+    }).pigpen.animals["1"];
+
+  it("spends one Mud charge per claim, like a treat", () => {
+    expect(claim({ harvestsRemaining: 3 }).mud).toEqual({
+      harvestsRemaining: 2,
+    });
+  });
+
+  it("removes the Mud after its last charge", () => {
+    expect(claim({ harvestsRemaining: 1 }).mud).toBeUndefined();
+  });
+
+  it("counts Mud and a treat down together, once each", () => {
+    const pig = claim(
+      { harvestsRemaining: 3 },
+      { name: "Salt Lick", harvestsRemaining: 2 },
+    );
+
+    expect(pig.mud).toEqual({ harvestsRemaining: 2 });
+    expect(pig.feedBuff).toEqual({ name: "Salt Lick", harvestsRemaining: 1 });
+  });
+});
+
+describe("claimProduce: Truffle Seasoning (Chapter 16)", () => {
+  const now = Date.now();
+  const chickenId = "seasoned";
+
+  const farm = (feedBuff?: Animal["feedBuff"]): GameState => ({
+    ...FARM_WITH_HERDS,
+    buildings: {
+      "Hen House": [
+        {
+          id: "henHouse",
+          readyAt: 0,
+          createdAt: 0,
+          coordinates: { x: 0, y: 0 },
+        },
+      ],
+    },
+    inventory: {},
+    henHouse: {
+      ...FARM_WITH_HERDS.henHouse,
+      animals: {
+        [chickenId]: {
+          id: chickenId,
+          type: "Chicken",
+          createdAt: 0,
+          state: "ready",
+          experience: 60,
+          asleepAt: 0,
+          awakeAt: 0,
+          lovedAt: 0,
+          item: "Petting Hand",
+          feedBuff,
+        },
+      },
+    },
+  });
+
+  const claim = (state: GameState) =>
+    claimProduce({
+      createdAt: now,
+      state,
+      action: { type: "produce.claimed", animal: "Chicken", id: chickenId },
+    }).henHouse.animals[chickenId];
+
+  it("halves the sleep the claim starts and spends its only charge on it", () => {
+    const chicken = claim(
+      farm({ name: "Truffle Seasoning", harvestsRemaining: 1 }),
+    );
+
+    expect(chicken.baseDurationMs).toEqual(ANIMAL_SLEEP_DURATION / 2);
+    expect(chicken.awakeAt).toEqual(now + ANIMAL_SLEEP_DURATION / 2);
+    expect(chicken.feedBuff).toBeUndefined();
+  });
+
+  it("keeps a Vibraphone's second charge for the sleep after", () => {
+    const chicken = claim(
+      farm({ name: "Truffle Seasoning", harvestsRemaining: 2 }),
+    );
+
+    expect(chicken.baseDurationMs).toEqual(ANIMAL_SLEEP_DURATION / 2);
+    expect(chicken.feedBuff).toEqual({
+      name: "Truffle Seasoning",
+      harvestsRemaining: 1,
+    });
+  });
+
+  it("sleeps the full day without a Seasoning", () => {
+    expect(claim(farm()).baseDurationMs).toEqual(ANIMAL_SLEEP_DURATION);
+    expect(
+      claim(farm({ name: "Salt Lick", harvestsRemaining: 3 })).baseDurationMs,
+    ).toEqual(ANIMAL_SLEEP_DURATION);
+  });
+});
+
+/**
+ * Chicken thresholds: L1 60, L2 120, L3 240, L4 360, L5 480, L6 660, L7 840,
+ * L14 2400, L15 2720, then one max-level cycle every 320 XP.
+ * Drops: L2 1 Egg; L3 1 Egg + 1 Feather; L4-L7 2 Eggs + 1 Feather;
+ * L15 5 Eggs + 3 Feathers.
+ */
+describe("claimProduce: banked claims", () => {
+  const now = Date.now();
+  const chickenId = "banked";
+
+  const farm = (chicken: Partial<Animal>): GameState => ({
+    ...FARM_WITH_HERDS,
+    buildings: {
+      "Hen House": [
+        {
+          id: "henHouse",
+          readyAt: 0,
+          createdAt: 0,
+          coordinates: { x: 0, y: 0 },
+        },
+      ],
+    },
+    inventory: {},
+    henHouse: {
+      ...FARM_WITH_HERDS.henHouse,
+      animals: {
+        [chickenId]: {
+          id: chickenId,
+          type: "Chicken",
+          createdAt: 0,
+          state: "ready",
+          experience: 0,
+          asleepAt: 0,
+          awakeAt: 0,
+          lovedAt: 0,
+          item: "Petting Hand",
+          ...chicken,
+        },
+      },
+    },
+  });
+
+  const claim = (state: GameState, createdAt = now) =>
+    claimProduce({
+      createdAt,
+      state,
+      action: { type: "produce.claimed", animal: "Chicken", id: chickenId },
     });
 
-    expect(state.henHouse.animals["0"].awakeAt).toEqual(
-      now + ANIMAL_SLEEP_DURATION * 0.75,
+  /** Claims every banked claim, waking the animal between each. */
+  const claimAll = (state: GameState, from = now) => {
+    let game = state;
+    let createdAt = from;
+    let claims = 0;
+
+    while (game.henHouse.animals[chickenId].state === "ready") {
+      game = claim(game, createdAt);
+      createdAt += ANIMAL_SLEEP_DURATION;
+      claims += 1;
+    }
+
+    return { game, claims };
+  };
+
+  it("pays the level after the claimed mark, not the XP level", () => {
+    // Level 1 (60) fed to level 7 (860): the first claim pays level 2
+    const state = claim(farm({ experience: 860, claimedExperience: 60 }));
+
+    expect(state.inventory.Egg).toEqual(new Decimal(1));
+    expect(state.inventory.Feather).toBeUndefined();
+    expect(state.henHouse.animals[chickenId].claimedExperience).toEqual(120);
+  });
+
+  it("stays ready through its sleep while claims are banked", () => {
+    const chicken = claim(farm({ experience: 860, claimedExperience: 60 }))
+      .henHouse.animals[chickenId];
+
+    expect(chicken.state).toEqual("ready");
+    expect(chicken.asleepAt).toEqual(now);
+    expect(chicken.awakeAt).toEqual(now + ANIMAL_SLEEP_DURATION);
+  });
+
+  it("pays every level from 2 to 7, one claim per wake", () => {
+    const { game, claims } = claimAll(
+      farm({ experience: 860, claimedExperience: 60 }),
     );
+
+    expect(claims).toEqual(6);
+    // Eggs 1 + 1 + 2 + 2 + 2 + 2, Feathers 0 + 1 + 1 + 1 + 1 + 1
+    expect(game.inventory.Egg).toEqual(new Decimal(10));
+    expect(game.inventory.Feather).toEqual(new Decimal(5));
+    expect(game.henHouse.animals[chickenId].state).toEqual("idle");
+    expect(game.henHouse.animals[chickenId].claimedExperience).toEqual(840);
+  });
+
+  it("banks max-level cycles too", () => {
+    // Claimed to mark 15 (2720); 3400 XP is mark 17: two L15 claims
+    const { game, claims } = claimAll(
+      farm({ experience: 3400, claimedExperience: 2720 }),
+    );
+
+    expect(claims).toEqual(2);
+    expect(game.inventory.Egg).toEqual(new Decimal(10));
+    expect(game.inventory.Feather).toEqual(new Decimal(6));
+    expect(game.henHouse.animals[chickenId].claimedExperience).toEqual(3360);
+  });
+
+  it("cannot claim while the animal sleeps", () => {
+    const asleep = claim(farm({ experience: 860, claimedExperience: 60 }));
+
+    expect(() => claim(asleep, now + ANIMAL_SLEEP_DURATION - 1)).toThrow(
+      "Animal is asleep",
+    );
+  });
+
+  it("claims an animal from before banking once, at its XP level", () => {
+    const state = claim(farm({ experience: 130 }));
+
+    // Level 2 pays 1 Egg
+    expect(state.inventory.Egg).toEqual(new Decimal(1));
+    expect(state.henHouse.animals[chickenId].state).toEqual("idle");
+    expect(state.henHouse.animals[chickenId].claimedExperience).toEqual(120);
+  });
+
+  it("never moves the claimed mark past the XP", () => {
+    // Inconsistent record: ready with nothing banked
+    const state = claim(farm({ experience: 130, claimedExperience: 120 }));
+
+    expect(state.henHouse.animals[chickenId].claimedExperience).toEqual(120);
+    expect(state.henHouse.animals[chickenId].state).toEqual("idle");
+  });
+
+  describe("charges", () => {
+    const banked = (feedBuff: Animal["feedBuff"], mud?: Animal["mud"]) =>
+      farm({ experience: 860, claimedExperience: 60, feedBuff, mud });
+
+    it("spends a Salt Lick charge and its bonus on every claim", () => {
+      const state = claim(banked({ name: "Salt Lick", harvestsRemaining: 3 }));
+
+      // Level 2: 1 Egg x 1.05
+      expect(state.inventory.Egg).toEqual(new Decimal(1.05));
+      expect(state.henHouse.animals[chickenId].feedBuff).toEqual({
+        name: "Salt Lick",
+        harvestsRemaining: 2,
+      });
+    });
+
+    it("spends a Truffle Seasoning charge on every banked sleep", () => {
+      const chicken = claim(
+        banked({ name: "Truffle Seasoning", harvestsRemaining: 2 }),
+      ).henHouse.animals[chickenId];
+
+      expect(chicken.baseDurationMs).toEqual(ANIMAL_SLEEP_DURATION / 2);
+      expect(chicken.feedBuff).toEqual({
+        name: "Truffle Seasoning",
+        harvestsRemaining: 1,
+      });
+    });
+
+    it("keeps a Honey Treat charge until the claim that empties the bank", () => {
+      const first = claim(
+        banked({ name: "Honey Treat", harvestsRemaining: 2 }),
+      );
+
+      expect(first.henHouse.animals[chickenId].feedBuff).toEqual({
+        name: "Honey Treat",
+        harvestsRemaining: 2,
+      });
+
+      const { game } = claimAll(first, now + ANIMAL_SLEEP_DURATION);
+
+      expect(game.henHouse.animals[chickenId].feedBuff).toEqual({
+        name: "Honey Treat",
+        harvestsRemaining: 1,
+      });
+    });
+
+    it("spends a Honey Treat charge on a claim with nothing banked", () => {
+      const state = claim(
+        farm({
+          experience: 130,
+          feedBuff: { name: "Honey Treat", harvestsRemaining: 2 },
+        }),
+      );
+
+      expect(state.henHouse.animals[chickenId].feedBuff).toEqual({
+        name: "Honey Treat",
+        harvestsRemaining: 1,
+      });
+    });
   });
 });

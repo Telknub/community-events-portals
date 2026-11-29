@@ -76,6 +76,7 @@ const GAME_ANALYTICS_APP_ID = import.meta.env
   .VITE_GAME_ANALYTICS_APP_ID as string;
 const GAME_ANALYTICS_PUB_KEY = import.meta.env
   .VITE_GAME_ANALYTICS_PUB_KEY as string;
+const MOONFORGE_GAME_ID = import.meta.env.VITE_MOONFORGE_GAME_ID as string;
 const PORTAL_APP = import.meta.env.VITE_PORTAL_APP as string;
 const PORTAL_GAME_URL = import.meta.env.VITE_PORTAL_GAME_URL as string;
 
@@ -100,6 +101,8 @@ const FIREBASE_APP_ID = import.meta.env.VITE_FIREBASE_APP_ID as string;
 
 const TELEGRAM_BOT = import.meta.env.VITE_TELEGRAM_BOT as string;
 const TWITTER_CLIENT_ID = import.meta.env.VITE_TWITTER_CLIENT_ID as string;
+
+const META_PIXEL_ID = import.meta.env.VITE_META_PIXEL_ID as string;
 
 export const CONFIG = {
   DEQUIPPER_CONTRACT,
@@ -163,6 +166,7 @@ export const CONFIG = {
   CHRISTMAS_EVENT_DONATION,
   GAME_ANALYTICS_APP_ID,
   GAME_ANALYTICS_PUB_KEY,
+  MOONFORGE_GAME_ID,
   PORTAL_APP,
   PORTAL_GAME_URL,
   SEQUENCE_ACCESS_KEY,
@@ -175,4 +179,6 @@ export const CONFIG = {
   FIREBASE_APP_ID,
   TELEGRAM_BOT,
   TWITTER_CLIENT_ID,
+
+  META_PIXEL_ID,
 };

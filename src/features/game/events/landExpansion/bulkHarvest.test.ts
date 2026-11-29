@@ -1,9 +1,9 @@
 import Decimal from "decimal.js-light";
 import { INITIAL_FARM } from "../../lib/constants";
-import { GameState } from "../../types/game";
+import type { GameState } from "../../types/game";
 import { bulkHarvest, getCropsToHarvest } from "./bulkHarvest";
 import { TEST_BUMPKIN } from "features/game/lib/bumpkinData";
-import { CropName } from "../../types/crops";
+import type { CropName } from "../../types/crops";
 import dictionary from "lib/i18n/dictionaries/dictionary.json";
 
 const FARM_WITH_PLOTS: GameState = {
@@ -88,6 +88,7 @@ describe("bulkHarvest", () => {
       action: {
         type: "crops.bulkHarvested",
       },
+      farmId: 1,
     });
 
     expect(newState.inventory.Sunflower?.toNumber()).toBe(7);
@@ -139,6 +140,7 @@ describe("bulkHarvest", () => {
         action: {
           type: "crops.bulkHarvested",
         },
+        farmId: 1,
       }),
     ).toThrow(dictionary["obsidianShrine.noCrops"]);
   });
@@ -167,6 +169,7 @@ describe("bulkHarvest", () => {
         action: {
           type: "crops.bulkHarvested",
         },
+        farmId: 1,
       }),
     ).toThrow(dictionary["obsidianShrine.noCrops"]);
   });
@@ -196,6 +199,7 @@ describe("bulkHarvest", () => {
       action: {
         type: "crops.bulkHarvested",
       },
+      farmId: 1,
     });
 
     expect(newState.aoe).toBeDefined();
@@ -209,6 +213,7 @@ describe("bulkHarvest", () => {
       action: {
         type: "crops.bulkHarvested",
       },
+      farmId: 1,
     });
 
     expect(newState.farmActivity["Sunflower Harvested"]).toBe(2);
@@ -231,6 +236,7 @@ describe("bulkHarvest", () => {
       action: {
         type: "crops.bulkHarvested",
       },
+      farmId: 1,
     });
 
     expect(newState.inventory.Sunflower?.toNumber()).toBeGreaterThan(5);
@@ -274,6 +280,7 @@ describe("bulkHarvest", () => {
       action: {
         type: "crops.bulkHarvested",
       },
+      farmId: 1,
     });
 
     expect(newState.inventory.Sunflower?.toNumber()).toBeGreaterThan(5);
@@ -335,6 +342,29 @@ describe("getPlotsToHarvest", () => {
     expect(readyPlots).not.toHaveProperty("4");
   });
 
+  it("includes a windowed crop fertilised with Rapid Root at its boosted ready time", () => {
+    const baseDurationMs = 2000;
+    const plantedAt = dateNow - 1002; // > half of baseDuration ago
+    const state: GameState = {
+      ...GAME_STATE,
+      crops: {
+        "1": {
+          x: 1,
+          y: 1,
+          createdAt: 0,
+          crop: { name: "Sunflower" as CropName, plantedAt, baseDurationMs },
+          fertiliser: { name: "Rapid Root", fertilisedAt: plantedAt },
+        },
+      },
+    };
+
+    // Rapid Root is a 2x speed window, so the crop is ready at half its
+    // baseDuration. The bulk detector must forward plot.fertiliser to see this;
+    // without it the crop looks unready until its un-boosted (2x longer) time.
+    const { readyPlots } = getCropsToHarvest(state, dateNow);
+    expect(readyPlots).toHaveProperty("1");
+  });
+
   it("returns empty object when no crops are ready", () => {
     const state = {
       ...GAME_STATE,
@@ -382,5 +412,236 @@ describe("getPlotsToHarvest", () => {
     const { readyPlots } = getCropsToHarvest(state, dateNow);
 
     expect(readyPlots).toEqual({});
+  });
+
+  it("excludes ready crops on plots affected by tornado", () => {
+    const dateNow = Date.now();
+    const state = {
+      ...GAME_STATE,
+      crops: {
+        "1": {
+          x: 0,
+          y: 0,
+          createdAt: 0,
+          crop: {
+            name: "Sunflower" as CropName,
+            plantedAt: 0,
+            boostedTime: 0,
+          },
+        },
+        "2": {
+          x: 1,
+          y: 0,
+          createdAt: 1,
+          crop: {
+            name: "Sunflower" as CropName,
+            plantedAt: 0,
+            boostedTime: 0,
+          },
+        },
+        "3": {
+          x: 2,
+          y: 0,
+          createdAt: 2,
+          crop: {
+            name: "Sunflower" as CropName,
+            plantedAt: 0,
+            boostedTime: 0,
+          },
+        },
+        "4": {
+          x: 3,
+          y: 0,
+          createdAt: 3,
+          crop: {
+            name: "Sunflower" as CropName,
+            plantedAt: 0,
+            boostedTime: 0,
+          },
+        },
+      },
+      calendar: {
+        dates: [],
+        tornado: { startedAt: dateNow - 1000, triggeredAt: dateNow - 500 },
+      },
+    };
+
+    const { readyPlots, readyCrops } = getCropsToHarvest(state, dateNow);
+
+    // Only "3" and "4" should be in readyPlots; "1" and "2" are destroyed by tornado
+    expect(readyPlots).toHaveProperty("3");
+    expect(readyPlots).toHaveProperty("4");
+    expect(readyPlots).not.toHaveProperty("1");
+    expect(readyPlots).not.toHaveProperty("2");
+    expect(readyCrops["Sunflower"]).toBe(2);
+  });
+
+  it("excludes ready crops on plots affected by tsunami", () => {
+    const dateNow = Date.now();
+    const state = {
+      ...GAME_STATE,
+      crops: {
+        "1": {
+          x: 0,
+          y: 0,
+          createdAt: 0,
+          crop: {
+            name: "Sunflower" as CropName,
+            plantedAt: 0,
+            boostedTime: 0,
+          },
+        },
+        "2": {
+          x: 1,
+          y: 0,
+          createdAt: 1,
+          crop: {
+            name: "Sunflower" as CropName,
+            plantedAt: 0,
+            boostedTime: 0,
+          },
+        },
+        "3": {
+          x: 2,
+          y: 0,
+          createdAt: 2,
+          crop: {
+            name: "Sunflower" as CropName,
+            plantedAt: 0,
+            boostedTime: 0,
+          },
+        },
+        "4": {
+          x: 3,
+          y: 0,
+          createdAt: 3,
+          crop: {
+            name: "Sunflower" as CropName,
+            plantedAt: 0,
+            boostedTime: 0,
+          },
+        },
+      },
+      calendar: {
+        dates: [],
+        tsunami: {
+          startedAt: dateNow - 1000,
+          triggeredAt: dateNow - 500,
+        },
+      },
+    };
+
+    const { readyPlots } = getCropsToHarvest(state, dateNow);
+
+    expect(readyPlots).toHaveProperty("3");
+    expect(readyPlots).toHaveProperty("4");
+    expect(readyPlots).not.toHaveProperty("1");
+    expect(readyPlots).not.toHaveProperty("2");
+  });
+
+  it("excludes ready crops on plots affected by greatFreeze", () => {
+    const dateNow = Date.now();
+    const state = {
+      ...GAME_STATE,
+      crops: {
+        "1": {
+          x: 0,
+          y: 0,
+          createdAt: 0,
+          crop: {
+            name: "Sunflower" as CropName,
+            plantedAt: 0,
+            boostedTime: 0,
+          },
+        },
+        "2": {
+          x: 1,
+          y: 0,
+          createdAt: 1,
+          crop: {
+            name: "Sunflower" as CropName,
+            plantedAt: 0,
+            boostedTime: 0,
+          },
+        },
+        "3": {
+          x: 2,
+          y: 0,
+          createdAt: 2,
+          crop: {
+            name: "Sunflower" as CropName,
+            plantedAt: 0,
+            boostedTime: 0,
+          },
+        },
+        "4": {
+          x: 3,
+          y: 0,
+          createdAt: 3,
+          crop: {
+            name: "Sunflower" as CropName,
+            plantedAt: 0,
+            boostedTime: 0,
+          },
+        },
+      },
+      calendar: {
+        dates: [],
+        greatFreeze: {
+          startedAt: dateNow - 1000,
+          triggeredAt: dateNow - 500,
+        },
+      },
+    };
+
+    const { readyPlots } = getCropsToHarvest(state, dateNow);
+
+    expect(readyPlots).toHaveProperty("3");
+    expect(readyPlots).toHaveProperty("4");
+    expect(readyPlots).not.toHaveProperty("1");
+    expect(readyPlots).not.toHaveProperty("2");
+  });
+
+  it("includes weather-affected plots in getCropsToHarvest when protected", () => {
+    const dateNow = Date.now();
+    const state = {
+      ...GAME_STATE,
+      crops: {
+        "1": {
+          x: 0,
+          y: 0,
+          createdAt: 0,
+          crop: {
+            name: "Sunflower" as CropName,
+            plantedAt: 0,
+            boostedTime: 0,
+          },
+        },
+        "2": {
+          x: 1,
+          y: 0,
+          createdAt: 1,
+          crop: {
+            name: "Sunflower" as CropName,
+            plantedAt: 0,
+            boostedTime: 0,
+          },
+        },
+      },
+      calendar: {
+        dates: [],
+        tornado: {
+          startedAt: dateNow - 1000,
+          triggeredAt: dateNow - 500,
+          protected: true,
+        },
+      },
+    };
+
+    const { readyPlots } = getCropsToHarvest(state, dateNow);
+
+    // When protected, getAffectedWeather returns undefined, so both plots are included
+    expect(readyPlots).toHaveProperty("1");
+    expect(readyPlots).toHaveProperty("2");
   });
 });

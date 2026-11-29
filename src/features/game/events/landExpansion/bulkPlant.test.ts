@@ -1,8 +1,14 @@
 import Decimal from "decimal.js-light";
 import { INITIAL_FARM } from "../../lib/constants";
-import { GameState } from "../../types/game";
-import { bulkPlant } from "./bulkPlant";
+import type { GameState } from "../../types/game";
+import { bulkPlant, getAvailablePlots } from "./bulkPlant";
 import { TEST_BUMPKIN } from "features/game/lib/bumpkinData";
+import { CONFIG } from "lib/config";
+import {
+  CHAPTER_CROP_WEEK,
+  CHAPTER_CROP_WEEK_CROP,
+  CHAPTER_CROP_WEEK_SEED,
+} from "features/game/types/chapterCropWeek";
 
 describe("bulkPlant", () => {
   const dateNow = Date.now();
@@ -296,5 +302,168 @@ describe("bulkPlant", () => {
 
     expect(plantedCrops).toHaveLength(3);
     expect(newState.farmActivity["Potato Planted"]).toBe(3);
+  });
+});
+
+describe("getAvailablePlots", () => {
+  const dateNow = Date.now();
+
+  it("excludes empty plots affected by tornado", () => {
+    // 4 plots: "1","2" are in oldest 50% (isCropDestroyed), "3","4" are not.
+    // All empty. Tornado active and not protected.
+    const state: GameState = {
+      ...INITIAL_FARM,
+      bumpkin: TEST_BUMPKIN,
+      crops: {
+        "1": { x: 0, y: 0, createdAt: 0 },
+        "2": { x: 1, y: 0, createdAt: 1 },
+        "3": { x: 2, y: 0, createdAt: 2 },
+        "4": { x: 3, y: 0, createdAt: 3 },
+      },
+      calendar: {
+        dates: [],
+        tornado: { startedAt: dateNow - 1000, triggeredAt: dateNow - 500 },
+      },
+    };
+
+    const plots = getAvailablePlots(state, Date.now());
+    const plotIds = plots.map(([id]) => id);
+
+    // Only "3" and "4" should be available; "1" and "2" are destroyed by tornado
+    expect(plotIds).toEqual(["3", "4"]);
+  });
+
+  it("excludes empty plots affected by tsunami", () => {
+    const state: GameState = {
+      ...INITIAL_FARM,
+      bumpkin: TEST_BUMPKIN,
+      crops: {
+        "1": { x: 0, y: 0, createdAt: 0 },
+        "2": { x: 1, y: 0, createdAt: 1 },
+        "3": { x: 2, y: 0, createdAt: 2 },
+        "4": { x: 3, y: 0, createdAt: 3 },
+      },
+      calendar: {
+        dates: [],
+        tsunami: {
+          startedAt: dateNow - 1000,
+          triggeredAt: dateNow - 500,
+        },
+      },
+    };
+
+    const plots = getAvailablePlots(state, Date.now());
+    const plotIds = plots.map(([id]) => id);
+
+    expect(plotIds).toEqual(["3", "4"]);
+  });
+
+  it("excludes empty plots affected by greatFreeze", () => {
+    const state: GameState = {
+      ...INITIAL_FARM,
+      bumpkin: TEST_BUMPKIN,
+      crops: {
+        "1": { x: 0, y: 0, createdAt: 0 },
+        "2": { x: 1, y: 0, createdAt: 1 },
+        "3": { x: 2, y: 0, createdAt: 2 },
+        "4": { x: 3, y: 0, createdAt: 3 },
+      },
+      calendar: {
+        dates: [],
+        greatFreeze: {
+          startedAt: dateNow - 1000,
+          triggeredAt: dateNow - 500,
+        },
+      },
+    };
+
+    const plots = getAvailablePlots(state, Date.now());
+    const plotIds = plots.map(([id]) => id);
+
+    expect(plotIds).toEqual(["3", "4"]);
+  });
+
+  it("includes weather-affected plots when protected", () => {
+    const state: GameState = {
+      ...INITIAL_FARM,
+      bumpkin: TEST_BUMPKIN,
+      crops: {
+        "1": { x: 0, y: 0, createdAt: 0 },
+        "2": { x: 1, y: 0, createdAt: 1 },
+      },
+      calendar: {
+        dates: [],
+        tornado: {
+          startedAt: dateNow - 1000,
+          triggeredAt: dateNow - 500,
+          protected: true,
+        },
+      },
+    };
+
+    const plots = getAvailablePlots(state, Date.now());
+    // When protected, getAffectedWeather returns undefined, so all empty plots are available
+    expect(plots).toHaveLength(2);
+  });
+});
+
+describe("bulkPlant Chapter Crop Week seed", () => {
+  // adminFeatureFlag is always on for testnet (CI runs with VITE_NETWORK=amoy),
+  // so pin mainnet to exercise the real Gift Giver + Beta Pass rule.
+  let previousNetwork: (typeof CONFIG)["NETWORK"];
+  beforeEach(() => {
+    previousNetwork = CONFIG.NETWORK;
+    CONFIG.NETWORK = "mainnet";
+  });
+  afterEach(() => {
+    CONFIG.NETWORK = previousNetwork;
+  });
+
+  const farm: GameState = {
+    ...INITIAL_FARM,
+    bumpkin: TEST_BUMPKIN,
+    // Deliberately not the seed's season: the event seed is exempt.
+    season: { season: "spring", startedAt: 0 },
+    crops: {
+      "1": { x: -1, y: -1, createdAt: 0 },
+      "2": { x: 1, y: 0, createdAt: 0 },
+    },
+    inventory: { [CHAPTER_CROP_WEEK_SEED]: new Decimal(5) },
+  };
+  const admin: GameState = {
+    ...farm,
+    wardrobe: { "Gift Giver": 1 },
+    inventory: { ...farm.inventory, "Beta Pass": new Decimal(1) },
+  };
+  const bulk = (state: GameState, createdAt: number) =>
+    bulkPlant({
+      state,
+      createdAt,
+      action: { type: "seeds.bulkPlanted", seed: CHAPTER_CROP_WEEK_SEED },
+    });
+
+  it("plants the multi-word event crop on every free plot and only consumes those seeds", () => {
+    const state = bulk(farm, CHAPTER_CROP_WEEK.startDate.getTime());
+
+    expect(state.crops["1"].crop?.name).toBe(CHAPTER_CROP_WEEK_CROP);
+    expect(state.crops["2"].crop?.name).toBe(CHAPTER_CROP_WEEK_CROP);
+    expect(state.inventory[CHAPTER_CROP_WEEK_SEED]).toEqual(new Decimal(3));
+  });
+
+  it("cannot be planted by regular players before the event starts", () => {
+    expect(() => bulk(farm, CHAPTER_CROP_WEEK.startDate.getTime() - 1)).toThrow(
+      "Chapter Crop Week is not active",
+    );
+  });
+
+  it("can be planted by admin testers before the event starts", () => {
+    const state = bulk(admin, CHAPTER_CROP_WEEK.startDate.getTime() - 1);
+    expect(state.crops["1"].crop?.name).toBe(CHAPTER_CROP_WEEK_CROP);
+  });
+
+  it("cannot be planted by anyone after the event ends", () => {
+    expect(() => bulk(admin, CHAPTER_CROP_WEEK.endDate.getTime())).toThrow(
+      "Chapter Crop Week is not active",
+    );
   });
 });

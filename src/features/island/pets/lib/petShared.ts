@@ -1,8 +1,15 @@
 import { ITEM_DETAILS } from "features/game/types/images";
 import { PIXEL_SCALE } from "features/game/lib/constants";
-import { getObjectEntries } from "features/game/expansion/lib/utils";
-import { PetName, isPetNFTRevealed } from "features/game/types/pets";
-import { MachineState } from "features/game/lib/gameMachine";
+import { getObjectEntries } from "lib/object";
+import { getCollectiblesAcrossLocations } from "features/game/lib/getCollectiblesAcrossLocations";
+import {
+  type Pet,
+  type PetName,
+  type PetNFT,
+  isPetNFTRevealed,
+} from "features/game/types/pets";
+import type { MachineState } from "features/game/lib/gameMachine";
+import type { GameState } from "features/game/types/game";
 
 import barkleyAsleep from "assets/sfts/pets/dogs/barkley_asleep.webp";
 import biscuitAsleep from "assets/sfts/pets/dogs/biscuit_asleep.webp";
@@ -197,6 +204,35 @@ export const isPetNFT = (petId: PetName | number): petId is number => {
   return typeof petId === "number";
 };
 
+// Returns true if the pet is excluded from helping because it lives inside
+// the Pet House and the Pet House building is not currently placed. Only
+// pets inside the pet house are affected — pets placed on the farm or in
+// the home are never excluded.
+export const isPetExcludedByMissingPetHouse = ({
+  pet,
+  game,
+}: {
+  pet: PetName | number;
+  game: GameState;
+}): boolean => {
+  const isPetHousePlaced = !!game.buildings["Pet House"]?.some(
+    (b) => !!b.coordinates,
+  );
+  if (isPetHousePlaced) return false;
+
+  if (isPetNFT(pet)) {
+    return game.pets?.nfts?.[pet]?.location === "petHouse";
+  }
+
+  const placedOutsidePetHouse = getCollectiblesAcrossLocations(game, pet).some(
+    (p) => !!p.coordinates,
+  );
+  const placedInPetHouse = game.petHouse?.pets[pet]?.some(
+    (p) => !!p.coordinates,
+  );
+  return !!placedInPetHouse && !placedOutsidePetHouse;
+};
+
 export const petImageDomain =
   CONFIG.NETWORK === "mainnet" ? "pets" : "testnet-pets";
 
@@ -235,4 +271,15 @@ export const getPetImageForMarketplace = (id: number) => {
   }
 
   return `https://${petImageDomain}.sunflower-land.com/marketplace/${id}_animated.webp`;
+};
+
+/**
+ * True when the pet hasn't been fed a single dish today (UTC day, same rule
+ * as the feeding panel). Feeding any one request clears it.
+ */
+export const isPetHungry = (pet: Pet | PetNFT, now: number): boolean => {
+  const today = new Date(now).toISOString().split("T")[0];
+  const lastFed = new Date(pet.requests.fedAt ?? 0).toISOString().split("T")[0];
+
+  return lastFed !== today;
 };

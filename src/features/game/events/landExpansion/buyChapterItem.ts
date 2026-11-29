@@ -1,17 +1,21 @@
 import Decimal from "decimal.js-light";
-import { GameState, InventoryItemName, Keys } from "features/game/types/game";
+import type { GameState, InventoryItemName } from "features/game/types/game";
 
 import { produce } from "immer";
-import { getCurrentChapter, CHAPTERS } from "features/game/types/chapters";
-import { BumpkinItem } from "features/game/types/bumpkin";
+import {
+  getCurrentChapter,
+  CHAPTERS,
+  type ChapterName,
+} from "features/game/types/chapters";
+import type { BumpkinItem } from "features/game/types/bumpkin";
 import {
   MEGASTORE,
-  ChapterStore,
-  ChapterStoreCollectible,
-  ChapterStoreItem,
-  ChapterStoreTier,
-  ChapterStoreWearable,
-  ChapterTierItemName,
+  type ChapterStore,
+  type ChapterStoreCollectible,
+  type ChapterStoreItem,
+  type ChapterStoreTier,
+  type ChapterStoreWearable,
+  type ChapterTierItemName,
 } from "features/game/types/megastore";
 import { SFLDiscount } from "features/game/lib/SFLDiscount";
 import { trackFarmActivity } from "features/game/types/farmActivity";
@@ -51,6 +55,79 @@ export const FLOWER_BOXES: Record<FlowerBox, true> = {
   "Gold Flower Box": true,
 };
 
+// Helper to get item name from a validated ChapterStoreItem
+function getItemName(item: ChapterStoreItem): ChapterTierItemName {
+  return isCollectible(item) ? item.collectible : item.wearable;
+}
+
+// How many copies of a store item the player currently owns — collectibles are
+// counted from the inventory, wearables from the wardrobe. This is the basis
+// for `inventoryLimit`, which (unlike the chapter-scoped `limit`) caps total
+// ownership regardless of how or when the copies were acquired.
+export function getStoreItemOwnedCount(
+  game: GameState,
+  item: ChapterStoreItem,
+): number {
+  return isCollectible(item)
+    ? (game.inventory[item.collectible]?.toNumber() ?? 0)
+    : (game.wardrobe[item.wearable] ?? 0);
+}
+
+// Helper to create farm activity name from chapter item
+function toBoughtActivityName(
+  itemName: ChapterTierItemName,
+): `${ChapterTierItemName} Bought` {
+  return `${itemName} Bought`;
+}
+
+// Shared helper to check if an item was bought within the current chapter
+// Used by both the event handler and UI to maintain consistency
+export function isBoughtWithinCurrentChapter(
+  boughtAt: number | undefined,
+  now: number,
+): boolean {
+  if (!boughtAt) return false;
+
+  const currentChapter = getCurrentChapter(now);
+  const chapterTime = CHAPTERS[currentChapter];
+  const boughtDate = new Date(boughtAt);
+
+  return (
+    boughtDate >= chapterTime.startDate && boughtDate <= chapterTime.endDate
+  );
+}
+
+// Returns how many times the item has been bought from the megastore in the
+// current chapter. The canonical source is `megastore.purchases`, but state
+// written before this counter existed falls back to `farmActivity[\`X Bought\`]`
+// when either `boughtAt[X]` is within the current chapter, or `boughtAt[X]` is
+// missing entirely (legacy migration: assume the prior purchase happened in
+// the current chapter — the call site has already verified the item is offered
+// in the current chapter's megastore).
+export function getChapterPurchaseCount({
+  game,
+  itemName,
+  currentChapter,
+  now,
+}: {
+  game: GameState;
+  itemName: ChapterTierItemName;
+  currentChapter: ChapterName;
+  now: number;
+}): number {
+  const record = game.megastore?.purchases?.[itemName];
+  if (record && record.chapter === currentChapter) return record.count;
+
+  const boughtAt = game.megastore?.boughtAt[itemName];
+  const activityName = toBoughtActivityName(itemName);
+  const activityCount = (game.farmActivity[activityName] as number) ?? 0;
+
+  if (isBoughtWithinCurrentChapter(boughtAt, now)) return activityCount;
+  if (boughtAt === undefined && activityCount > 0) return activityCount;
+
+  return 0;
+}
+
 export function buyChapterItem({
   state,
   action,
@@ -67,17 +144,21 @@ export function buyChapterItem({
     }
 
     const tierItems = chapterStore[tier].items;
-    const item = tierItems.find((item) =>
-      item
-        ? isCollectible(item)
-          ? item.collectible === name
-          : item.wearable === name
+    const item = tierItems.find((storeItem) =>
+      storeItem
+        ? isCollectible(storeItem)
+          ? storeItem.collectible === name
+          : storeItem.wearable === name
         : undefined,
     );
 
     if (!item) {
       throw new Error("Item not found in the chapter store");
     }
+
+    // Get the validated item name from the store item
+    const itemName = getItemName(item);
+    const activityName = toBoughtActivityName(itemName);
 
     const chapterCollectiblesCrafted = getChapterItemsCrafted(
       state,
@@ -140,38 +221,76 @@ export function buyChapterItem({
       }
     }
 
-    // Ensure items without a cooldown, can only be bought once
-    if (!item.cooldownMs) {
-      const itemCrafted =
-        copy.farmActivity[`${name as ChapterTierItemName} Bought`];
+    // Items with an explicit `limit` are capped at that purchase count for the
+    // chapter (chapter-scoped via `getChapterPurchaseCount`). Items without a
+    // `limit` are unlimited (subject to any cooldown).
+    // Captured here so the post-purchase increment doesn't double-count via
+    // the `farmActivity` backfill once `trackFarmActivity` has bumped it.
+    let chapterPurchaseCountBefore = 0;
 
-      if (itemCrafted) {
-        throw new Error("This item has already been crafted");
+    if (item.limit !== undefined) {
+      chapterPurchaseCountBefore = getChapterPurchaseCount({
+        game: copy,
+        itemName,
+        currentChapter,
+        now: createdAt,
+      });
+      if (chapterPurchaseCountBefore >= item.limit) {
+        throw new Error("Purchase limit reached");
+      }
+    }
+
+    // Items with an explicit `inventoryLimit` cap how many copies a player may
+    // ever own. This blocks re-buying an item the player already holds — even
+    // one acquired in a previous chapter or from another source.
+    if (item.inventoryLimit !== undefined) {
+      if (getStoreItemOwnedCount(copy, item) >= item.inventoryLimit) {
+        throw new Error("Inventory limit reached");
       }
     }
 
     // Check if player has enough resources
-    const { sfl, items } = item.cost;
+    const { sfl, items, coins = 0 } = item.cost;
 
-    const _sfl = SFLDiscount(state, new Decimal(sfl));
+    const _sfl = SFLDiscount(state, new Decimal(sfl), createdAt);
 
     if (copy.balance.lessThan(_sfl)) {
       throw new Error("Insufficient SFL");
     }
 
-    for (const [itemName, amount] of Object.entries(items)) {
-      const inventoryAmount =
-        copy.inventory[itemName as InventoryItemName] || new Decimal(0);
+    const currentCoins = copy.coins ?? 0;
+
+    if (coins > 0 && currentCoins < coins) {
+      throw new Error("Insufficient coins");
+    }
+
+    let costItemName: keyof typeof items;
+    for (costItemName in items) {
+      const amount = items[costItemName];
+      if (amount === undefined) continue;
+      const inventoryAmount = copy.inventory[costItemName] || new Decimal(0);
       if (inventoryAmount.lessThan(amount)) {
-        throw new Error(`Insufficient ${itemName}`);
+        throw new Error(`Insufficient ${costItemName}`);
       }
     }
 
     // Deduct resources
     copy.balance = copy.balance.minus(_sfl);
-    for (const [itemName, amount] of Object.entries(items)) {
-      copy.inventory[itemName as InventoryItemName] = (
-        copy.inventory[itemName as InventoryItemName] || new Decimal(0)
+    if (_sfl.gt(0)) {
+      copy.farmActivity = trackFarmActivity(
+        "FLOWER Spent",
+        copy.farmActivity,
+        _sfl,
+      );
+    }
+    if (coins > 0) {
+      copy.coins = currentCoins - coins;
+    }
+    for (costItemName in items) {
+      const amount = items[costItemName];
+      if (amount === undefined) continue;
+      copy.inventory[costItemName] = (
+        copy.inventory[costItemName] || new Decimal(0)
       ).minus(amount);
     }
 
@@ -187,7 +306,7 @@ export function buyChapterItem({
 
     // This is where the key is bought
     if (item.cooldownMs) {
-      const boughtAt = copy.megastore?.boughtAt[name as ChapterTierItemName];
+      const boughtAt = copy.megastore?.boughtAt[itemName];
       if (boughtAt) {
         if (boughtAt + item.cooldownMs > createdAt) {
           throw new Error("Item cannot be bought while in cooldown");
@@ -195,19 +314,39 @@ export function buyChapterItem({
       }
     }
 
-    copy.farmActivity = trackFarmActivity(
-      `${name as ChapterTierItemName} Bought`,
-      copy.farmActivity,
-    );
+    copy.farmActivity = trackFarmActivity(activityName, copy.farmActivity);
 
     if (!copy.megastore) {
       copy.megastore = { boughtAt: {} };
     }
 
-    copy.megastore.boughtAt[name as ChapterTierItemName] = createdAt;
+    copy.megastore.boughtAt[itemName] = createdAt;
+
+    if (item.limit !== undefined) {
+      copy.megastore.purchases = {
+        ...(copy.megastore.purchases ?? {}),
+        [itemName]: {
+          chapter: currentChapter,
+          count: chapterPurchaseCountBefore + 1,
+        },
+      };
+    }
 
     return copy;
   });
+}
+
+type TierKey = "Treasure Key" | "Rare Key" | "Luxury Key";
+
+function getTierKey(tier: keyof ChapterStore, isLowerTier: boolean): TierKey {
+  if (isLowerTier) {
+    if (tier === "rare") return "Treasure Key";
+    if (tier === "epic") return "Rare Key";
+    if (tier === "mega") return "Luxury Key";
+  }
+  if (tier === "basic") return "Treasure Key";
+  if (tier === "rare") return "Rare Key";
+  return "Luxury Key";
 }
 
 // Function to assess if key is bought within the current chapter
@@ -217,30 +356,12 @@ export function isKeyBoughtWithinChapter(
   now: number,
   isLowerTier = false,
 ) {
-  const tierKey =
-    isLowerTier && tier === "rare"
-      ? "Treasure Key"
-      : isLowerTier && tier === "epic"
-        ? "Rare Key"
-        : isLowerTier && tier === "mega"
-          ? "Luxury Key"
-          : tier === "basic"
-            ? "Treasure Key"
-            : tier === "rare"
-              ? "Rare Key"
-              : "Luxury Key";
+  const tierKey = getTierKey(tier, isLowerTier);
 
-  let keyBoughtAt = game.megastore?.boughtAt[tierKey as ChapterTierItemName];
-
-  // We changed to a new field. From May 1st can remove this code
-  if (!keyBoughtAt) {
-    keyBoughtAt =
-      game.pumpkinPlaza.keysBought?.megastore?.[tierKey as Keys]?.boughtAt;
-  }
+  const keyBoughtAt = game.megastore?.boughtAt[tierKey];
 
   const chapterTime = CHAPTERS[getCurrentChapter(now)];
-  const historyKey =
-    game.farmActivity[`${tierKey as ChapterTierItemName} Bought`];
+  const historyKey = game.farmActivity[toBoughtActivityName(tierKey)];
   //If player has no history of buying keys at megastore
   if (!keyBoughtAt && isLowerTier && !historyKey) return true;
 
@@ -256,6 +377,17 @@ export function isKeyBoughtWithinChapter(
   return false;
 }
 
+function getTierBox(tier: keyof ChapterStore, isLowerTier: boolean): FlowerBox {
+  if (isLowerTier) {
+    if (tier === "rare") return "Bronze Flower Box";
+    if (tier === "epic") return "Silver Flower Box";
+    if (tier === "mega") return "Gold Flower Box";
+  }
+  if (tier === "basic") return "Bronze Flower Box";
+  if (tier === "rare") return "Silver Flower Box";
+  return "Gold Flower Box";
+}
+
 // Function to assess if Flower Box is bought within the current chapter
 export function isBoxBoughtWithinChapter(
   game: GameState,
@@ -263,30 +395,12 @@ export function isBoxBoughtWithinChapter(
   now: number,
   isLowerTier = false,
 ) {
-  const tierBox =
-    isLowerTier && tier === "rare"
-      ? "Bronze Flower Box"
-      : isLowerTier && tier === "epic"
-        ? "Silver Flower Box"
-        : isLowerTier && tier === "mega"
-          ? "Gold Flower Box"
-          : tier === "basic"
-            ? "Bronze Flower Box"
-            : tier === "rare"
-              ? "Silver Flower Box"
-              : "Gold Flower Box";
+  const tierBox = getTierBox(tier, isLowerTier);
 
-  let boxBoughtAt = game.megastore?.boughtAt[tierBox as ChapterTierItemName];
-
-  // We changed to a new field. From May 1st can remove this code
-  if (!boxBoughtAt) {
-    boxBoughtAt =
-      game.pumpkinPlaza.keysBought?.megastore?.[tierBox as Keys]?.boughtAt;
-  }
+  const boxBoughtAt = game.megastore?.boughtAt[tierBox];
 
   const chapterTime = CHAPTERS[getCurrentChapter(now)];
-  const historyBox =
-    game.farmActivity[`${tierBox as ChapterTierItemName} Bought`];
+  const historyBox = game.farmActivity[toBoughtActivityName(tierBox)];
 
   //If player has no history of buying keys at megastore
   if (!boxBoughtAt && isLowerTier && !historyBox) return true;
@@ -314,15 +428,14 @@ export function isPetEggBoughtWithinChapter(
     return true;
   }
 
-  const petEggActivityName = "Pet Egg Bought";
+  const petEggActivityName = toBoughtActivityName("Pet Egg");
   const petEggHistory = game.farmActivity[petEggActivityName];
 
   if (!petEggHistory) {
     return true;
   }
 
-  const petEggBoughtAt =
-    game.megastore?.boughtAt["Pet Egg" as ChapterTierItemName];
+  const petEggBoughtAt = game.megastore?.boughtAt["Pet Egg"];
 
   if (!petEggBoughtAt) {
     return false;
@@ -379,19 +492,17 @@ export function getChapterItemsCrafted(
   const tierItems = getTierItems(chapterStore, tier, isLowerTier);
   if (!tierItems) return 0;
 
-  const craftedItems = tierItems.filter(
-    (tierItem: ChapterStoreItem) =>
-      (itemType === "collectible" &&
-        "collectible" in tierItem &&
-        game.farmActivity[
-          `${tierItem.collectible as ChapterTierItemName} Bought`
-        ]) ||
-      (itemType === "wearable" &&
-        "wearable" in tierItem &&
-        game.farmActivity[
-          `${tierItem.wearable as ChapterTierItemName} Bought`
-        ]),
-  );
+  const craftedItems = tierItems.filter((tierItem: ChapterStoreItem) => {
+    if (itemType === "collectible" && isCollectible(tierItem)) {
+      const activityName = toBoughtActivityName(tierItem.collectible);
+      return game.farmActivity[activityName];
+    }
+    if (itemType === "wearable" && isWearable(tierItem)) {
+      const activityName = toBoughtActivityName(tierItem.wearable);
+      return game.farmActivity[activityName];
+    }
+    return false;
+  });
 
   if (!craftedItems) return 0;
 

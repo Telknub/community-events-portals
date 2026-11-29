@@ -4,8 +4,8 @@ import { PIXEL_SCALE } from "features/game/lib/constants";
 import { Context } from "features/game/GameProvider";
 import {
   PATCH_FRUIT_SEEDS,
-  PatchFruitName,
-  PatchFruitSeedName,
+  type PatchFruitName,
+  type PatchFruitSeedName,
 } from "features/game/types/fruits";
 import { FruitTree } from "./FruitTree";
 import Decimal from "decimal.js-light";
@@ -14,8 +14,8 @@ import {
   getWoodReward,
 } from "features/game/events/landExpansion/fruitTreeRemoved";
 import { useSelector } from "@xstate/react";
-import { MachineState } from "features/game/lib/gameMachine";
-import {
+import type { MachineState } from "features/game/lib/gameMachine";
+import type {
   FruitPatch as Patch,
   InventoryItemName,
   GameState,
@@ -24,18 +24,18 @@ import { isCollectibleBuilt } from "features/game/lib/collectibleBuilt";
 import { ResourceDropAnimator } from "components/animation/ResourceDropAnimator";
 
 import powerup from "assets/icons/level_up.png";
+import { SUNNYSIDE } from "assets/sunnyside";
 import { FRUIT_PATCH_VARIANTS } from "../lib/alternateArt";
 import { useSound } from "lib/utils/hooks/useSound";
-import { getKeys } from "features/game/types/decorations";
+import { getKeys } from "lib/object";
 import { QuickSelect } from "features/greenhouse/QuickSelect";
 import { Transition } from "@headlessui/react";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
-import { SEASONAL_SEEDS, SeedName } from "features/game/types/seeds";
+import { SEASONAL_SEEDS, type SeedName } from "features/game/types/seeds";
 import { SeasonalSeed } from "../plots/components/SeasonalSeed";
 import { Modal } from "components/ui/Modal";
 import { isFullMoonBerry } from "features/game/events/landExpansion/seedBought";
 import { getCurrentBiome } from "../biomes/biomes";
-import { getFruitYield } from "features/game/events/landExpansion/fruitHarvested";
 
 const HasAxes = (
   inventory: Partial<Record<InventoryItemName, Decimal>>,
@@ -70,14 +70,18 @@ const compareGame = (prev: GameState, next: GameState) =>
   isCollectibleBuilt({ name: "Foreman Beaver", game: next });
 
 const _island = (state: MachineState) => state.context.state.island;
-
 interface Props {
   id: string;
 }
 
 export const FruitPatch: React.FC<Props> = ({ id }) => {
-  const { gameService, selectedItem, shortcutItem, enableQuickSelect } =
-    useContext(Context);
+  const {
+    gameService,
+    selectedItem,
+    shortcutItem,
+    enableQuickSelect,
+    showFullMoonSeedsInQuickSelect,
+  } = useContext(Context);
   const { t } = useAppTranslation();
 
   const [playShakingAnimation, setPlayShakingAnimation] = useState(false);
@@ -113,7 +117,10 @@ export const FruitPatch: React.FC<Props> = ({ id }) => {
   const hasAxes = HasAxes(inventory, game);
 
   const plantTree = async (item?: InventoryItemName) => {
-    if (item === "Fruitful Blend" && !fertiliser) {
+    if (
+      (item === "Fruitful Blend" || item === "Turbofruit Mix") &&
+      !fertiliser
+    ) {
       fertilise();
       return;
     }
@@ -138,14 +145,12 @@ export const FruitPatch: React.FC<Props> = ({ id }) => {
       return;
     }
 
-    const newState = gameService.send("fruit.planted", {
+    gameService.send("fruit.planted", {
       index: id,
       seed: item,
     });
 
-    if (!newState.matches("hoarding")) {
-      plantAudio();
-    }
+    plantAudio();
   };
 
   const fertilise = () => {
@@ -156,35 +161,32 @@ export const FruitPatch: React.FC<Props> = ({ id }) => {
   };
 
   const harvestFruit = async () => {
-    if (!fruitPatch) return;
-    const amount =
-      fruit?.amount ??
-      getFruitYield({
-        game,
-        name: fruit?.name as PatchFruitName,
-        fertiliser: fertiliser?.name,
-        criticalDrop: (name) => !!(fruit?.criticalHit?.[name] ?? 0),
-      }).amount;
-
+    if (!fruitPatch || !fruit) return;
+    const { name } = fruit;
+    const before =
+      gameService.getSnapshot().context.state.inventory[name] ?? new Decimal(0);
     const newState = gameService.send("fruit.harvested", {
       index: id,
     });
+    // Show what the harvest actually credited: this component's `game` is a
+    // snapshot that only refreshes for Foreman Beaver, and the yield depends
+    // on more of the state (and on the time).
+    const after = newState.context.state.inventory[name] ?? new Decimal(0);
+    const amount = after.minus(before).toNumber();
 
-    if (!newState.matches("hoarding")) {
-      setCollectingFruit(true);
-      setCollectedFruitName(fruit?.name);
-      fruitHarvested.current += amount;
+    setCollectingFruit(true);
+    setCollectedFruitName(name);
+    fruitHarvested.current += amount;
 
-      harvestAudio();
-      setPlayShakingAnimation(true);
+    harvestAudio();
+    setPlayShakingAnimation(true);
 
-      await new Promise((res) => setTimeout(res, 3000));
+    await new Promise((res) => setTimeout(res, 3000));
 
-      setCollectingFruit(false);
-      setCollectedFruitName(undefined);
-      fruitHarvested.current = 0;
-      setPlayShakingAnimation(false);
-    }
+    setCollectingFruit(false);
+    setCollectedFruitName(undefined);
+    fruitHarvested.current = 0;
+    setPlayShakingAnimation(false);
   };
 
   const removeTree = async () => {
@@ -196,23 +198,21 @@ export const FruitPatch: React.FC<Props> = ({ id }) => {
     )
       shortcutItem("Axe");
 
-    const newState = gameService.send("fruitTree.removed", {
+    gameService.send("fruitTree.removed", {
       index: id,
       selectedItem: "Axe",
     });
 
-    if (!newState.matches("hoarding")) {
-      const { woodReward } = getWoodReward({ state: game });
-      setCollectingWood(true);
-      setCollectedWoodAmount(woodReward);
+    const { woodReward } = getWoodReward({ state: game });
+    setCollectingWood(true);
+    setCollectedWoodAmount(woodReward);
 
-      treeFallAudio();
+    treeFallAudio();
 
-      await new Promise((res) => setTimeout(res, 3000));
+    await new Promise((res) => setTimeout(res, 3000));
 
-      setCollectingWood(false);
-      setCollectedWoodAmount(undefined);
-    }
+    setCollectingWood(false);
+    setCollectedWoodAmount(undefined);
   };
 
   return (
@@ -232,6 +232,7 @@ export const FruitPatch: React.FC<Props> = ({ id }) => {
         {/* Fruit tree stages */}
         <FruitTree
           plantedFruit={fruit}
+          fertiliser={fertiliser}
           plantTree={() => plantTree(selectedItem)}
           harvestFruit={harvestFruit}
           removeTree={removeTree}
@@ -241,7 +242,7 @@ export const FruitPatch: React.FC<Props> = ({ id }) => {
         />
 
         {/* Fertiliser */}
-        {!!fertiliser && (
+        {fertiliser?.name === "Fruitful Blend" && (
           <img
             className="absolute z-10 pointer-events-none"
             src={powerup}
@@ -251,6 +252,28 @@ export const FruitPatch: React.FC<Props> = ({ id }) => {
               right: `${PIXEL_SCALE * 2}px`,
             }}
           />
+        )}
+        {fertiliser?.name === "Turbofruit Mix" && (
+          <>
+            <img
+              className="absolute z-10 pointer-events-none"
+              src={powerup}
+              style={{
+                width: `${PIXEL_SCALE * 5}px`,
+                bottom: `${PIXEL_SCALE * 16}px`,
+                left: `${PIXEL_SCALE * 2}px`,
+              }}
+            />
+            <img
+              className="absolute z-10 pointer-events-none"
+              src={SUNNYSIDE.icons.stopwatch}
+              style={{
+                width: `${PIXEL_SCALE * 6}px`,
+                bottom: `${PIXEL_SCALE * 16}px`,
+                right: `${PIXEL_SCALE * 2}px`,
+              }}
+            />
+          </>
         )}
 
         {/* Fruit drop animation */}
@@ -286,7 +309,7 @@ export const FruitPatch: React.FC<Props> = ({ id }) => {
             .filter(
               (seed) =>
                 SEASONAL_SEEDS[game.season.season].includes(seed) ||
-                isFullMoonBerry(seed),
+                (showFullMoonSeedsInQuickSelect && isFullMoonBerry(seed)),
             )
             .map((seed) => ({
               name: seed as InventoryItemName,

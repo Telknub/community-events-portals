@@ -3,25 +3,39 @@ import React, { useContext, useEffect, useRef, useState } from "react";
 import { GOLD_RECOVERY_TIME } from "features/game/lib/constants";
 import { Context } from "features/game/GameProvider";
 
-import { getTimeLeft } from "lib/utils/time";
-import { InventoryItemName, Rock, Skills } from "features/game/types/game";
-import useUiRefresher from "lib/utils/hooks/useUiRefresher";
+import type { InventoryItemName, Rock, Skills } from "features/game/types/game";
 import { useSelector } from "@xstate/react";
-import { MachineState } from "features/game/lib/gameMachine";
+import type { MachineState } from "features/game/lib/gameMachine";
 import Decimal from "decimal.js-light";
 import { DepletedGold } from "./components/DepletedGold";
 import { DepletingGold } from "./components/DepletingGold";
 import { RecoveredGold } from "./components/RecoveredGold";
-import { canMine } from "features/game/lib/resourceNodes";
 import { useSound } from "lib/utils/hooks/useSound";
-import { getGoldDropAmount } from "features/game/events/landExpansion/mineGold";
-import { GoldRockName } from "features/game/types/resources";
-import { useNow } from "lib/utils/hooks/useNow";
+import type { GoldRockName } from "features/game/types/resources";
 import { Transition } from "@headlessui/react";
 import lightning from "assets/icons/lightning.png";
+import {
+  getMineBoostWindows,
+  type BoostWindow,
+} from "features/game/lib/boostWindows";
+import { useNodeTimer } from "features/game/lib/useNodeTimer";
 
 const HITS = 3;
 const tool = "Iron Pickaxe";
+
+// Field comparator for the mine boost windows so the selector skips re-renders
+// without allocating JSON strings per rock on every service update.
+const areBoostWindowsEqual = (a: BoostWindow[], b: BoostWindow[]) =>
+  a.length === b.length &&
+  a.every((window, index) => {
+    const other = b[index];
+    return (
+      other !== undefined &&
+      window.from === other.from &&
+      window.to === other.to &&
+      window.speed === other.speed
+    );
+  });
 
 const HasTool = (
   inventory: Partial<Record<InventoryItemName, Decimal>>,
@@ -33,7 +47,6 @@ const HasTool = (
 };
 
 const selectInventory = (state: MachineState) => state.context.state.inventory;
-const selectGame = (state: MachineState) => state.context.state;
 
 const compareResource = (prev: Rock, next: Rock) => {
   return JSON.stringify(prev) === JSON.stringify(next);
@@ -93,17 +106,33 @@ export const Gold: React.FC<Props> = ({ id }) => {
       (prev.Logger ?? new Decimal(0)).equals(next.Logger ?? new Decimal(0)),
   );
   const skills = useSelector(gameService, selectSkills, compareSkills);
-  const state = useSelector(gameService, selectGame);
   const season = useSelector(gameService, _selectSeason);
   const island = useSelector(gameService, _selectIsland);
-
-  const readyAt = resource.stone.minedAt + GOLD_RECOVERY_TIME * 1000;
-  const now = useNow({ live: true, autoEndAt: readyAt });
+  const goldRockName = (resource.name ?? "Gold Rock") as GoldRockName;
+  // Live windowed mine-recovery speed boosts (Ore Hourglass, Mole Shrine,
+  // totems). Recomputed from full state but only re-renders when the windows
+  // actually change, so the countdown reacts to boosters placed/expired mid-recover.
+  const mineBoostWindows = useSelector(
+    gameService,
+    (state) => getMineBoostWindows(state.context.state, goldRockName),
+    areBoostWindowsEqual,
+  );
 
   const hasTool = HasTool(inventory, resource);
-  const goldRockName = (resource.name ?? "Gold Rock") as GoldRockName;
-  const timeLeft = getTimeLeft(resource.stone.minedAt, GOLD_RECOVERY_TIME, now);
-  const mined = !canMine(resource, goldRockName);
+
+  const { minedAt, baseDurationMs } = resource.stone;
+  const {
+    now,
+    readyAt,
+    countdownSeconds: timeLeft,
+  } = useNodeTimer({
+    startedAt: minedAt,
+    baseDurationMs: baseDurationMs ?? GOLD_RECOVERY_TIME * 1000,
+    windows: mineBoostWindows,
+  });
+  // Read readiness off the timer's live readyAt (same live mine windows as the
+  // countdown), so the rock unlocks the moment the countdown hits zero.
+  const mined = now <= readyAt;
 
   const [isAnimationRunning, setIsAnimationRunning] = useState(false);
   const [isRecentlyMined, setIsRecentlyMined] = useState(false);
@@ -133,8 +162,6 @@ export const Gold: React.FC<Props> = ({ id }) => {
     }
   }, [isAnimationRunning]);
 
-  useUiRefresher({ active: mined });
-
   const strike = () => {
     if (!hasTool) return;
 
@@ -155,33 +182,28 @@ export const Gold: React.FC<Props> = ({ id }) => {
   };
 
   const mine = async () => {
-    const goldMined = new Decimal(
-      resource.stone.amount ??
-        getGoldDropAmount({
-          game: state,
-          rock: resource,
-          createdAt: Date.now(),
-          criticalDropGenerator: (name) =>
-            !!(resource.stone.criticalHit?.[name] ?? 0),
-        }).amount,
-    );
-    const newState = gameService.send("goldRock.mined", {
+    // Read the popup amount off the reducer's result, so it shows exactly what
+    // was added (same timestamp, boosts and rolls as the mined event).
+    const before =
+      gameService.getSnapshot().context.state.inventory.Gold ?? new Decimal(0);
+    gameService.send("goldRock.mined", {
       index: id,
     });
+    const goldMined = (
+      gameService.getSnapshot().context.state.inventory.Gold ?? new Decimal(0)
+    ).minus(before);
 
-    if (!newState.matches("hoarding")) {
-      if (showAnimations) {
-        setCollecting(true);
-        harvested.current = goldMined.toNumber();
-      }
+    if (showAnimations) {
+      setCollecting(true);
+      harvested.current = goldMined.toNumber();
+    }
 
-      miningFallAudio();
+    miningFallAudio();
 
-      if (showAnimations) {
-        await new Promise((res) => setTimeout(res, 3000));
-        setCollecting(false);
-        harvested.current = 0;
-      }
+    if (showAnimations) {
+      await new Promise((res) => setTimeout(res, 3000));
+      setCollecting(false);
+      harvested.current = 0;
     }
   };
 

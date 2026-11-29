@@ -1,12 +1,13 @@
-import { getKeys } from "./decorations";
-import {
+import { getKeys } from "lib/object";
+import type {
+  GameState,
   Inventory,
   InventoryItemName,
   TemperateSeasonName,
   Wardrobe,
 } from "./game";
-import { isPet, PET_TYPES, PetType } from "./pets";
-import { SEASONAL_SEEDS, SeedName } from "./seeds";
+import { isPet, PET_TYPES, type PetType } from "./pets";
+import { SEASONAL_SEEDS, type SeedName } from "./seeds";
 
 export type RewardBox = {
   spunAt?: number;
@@ -59,11 +60,26 @@ export type RewardBoxReward = {
   wearables?: Wardrobe;
   flower?: number;
   seasons?: (now?: number) => TemperateSeasonName[]; // Seasons that the reward is available in
+  /**
+   * VIP pool. In a box that has VIP rewards, VIP players only roll the VIP
+   * rewards and everyone else only rolls the rest (see #6887).
+   */
+  vip?: boolean;
 };
 
 type RewardBoxDetails = {
   rewards: RewardBoxReward[];
 };
+
+export type DisplayableRewardBoxName = Exclude<RewardBoxName, "Pet Egg">;
+
+export const isRewardBoxName = (name: string): name is RewardBoxName =>
+  name in REWARD_BOXES;
+
+export const isDisplayableRewardBoxName = (
+  name: string,
+): name is DisplayableRewardBoxName =>
+  isRewardBoxName(name) && name !== "Pet Egg";
 
 function getSeedSeasons(seedName: SeedName): TemperateSeasonName[] {
   return getKeys(SEASONAL_SEEDS).filter((season) =>
@@ -126,11 +142,11 @@ export const REWARD_BOXES: Record<RewardBoxName, RewardBoxDetails> = {
       { coins: 1000, weighting: 100 },
       { items: { "Fishing Lure": 5 }, weighting: 100 },
 
-      // Good
-      { coins: 2500, weighting: 100 },
-      { coins: 5000, weighting: 100 },
-      { items: { Gem: 100 }, weighting: 10 },
-      { items: { Gem: 350 }, weighting: 5 },
+      // Good - VIP players always roll from this pool instead
+      { items: { Gem: 30 }, weighting: 100, vip: true },
+      { items: { Gem: 50 }, weighting: 100, vip: true },
+      { items: { Gem: 75 }, weighting: 10, vip: true },
+      { items: { Gem: 250 }, weighting: 5, vip: true },
     ],
   },
   "Fossil Shell": {
@@ -353,6 +369,58 @@ export const REWARD_BOXES: Record<RewardBoxName, RewardBoxDetails> = {
     ],
   },
 };
+
+export const getRewardBoxRewards = ({
+  name,
+  game,
+}: {
+  name: RewardBoxName;
+  game?: GameState;
+}): RewardBoxReward[] => {
+  let rewards =
+    name === "Pet Egg" && game
+      ? getPetRewardPool({ inventory: game.inventory })
+      : [...REWARD_BOXES[name].rewards];
+
+  if (name === "Bronze Food Box" || name === "Silver Food Box") {
+    rewards = rewards.map((reward) => {
+      if (!reward.items || !("Fermented Fish" in reward.items)) {
+        return reward;
+      }
+
+      const { ["Fermented Fish"]: fermentedFish, ...rest } = reward.items;
+
+      return {
+        ...reward,
+        items: {
+          ...rest,
+          "Surimi Rice Bowl": fermentedFish,
+        },
+      };
+    });
+  }
+
+  return rewards;
+};
+
+/**
+ * The rewards a player can actually roll from a box: boxes with a VIP pool
+ * give VIP players only the VIP rewards and everyone else only the rest.
+ */
+export const getRewardPoolForPlayer = (
+  rewards: RewardBoxReward[],
+  isVip: boolean,
+): RewardBoxReward[] => {
+  if (!rewards.some((reward) => reward.vip)) return rewards;
+
+  return rewards.filter((reward) => !!reward.vip === isVip);
+};
+
+export const getRewardBoxRewardsForDisplay = ({
+  name,
+}: {
+  name: DisplayableRewardBoxName;
+}): RewardBoxReward[] => getRewardBoxRewards({ name });
 
 /**
  * Returns a list of pet rewards that the player does not already have.

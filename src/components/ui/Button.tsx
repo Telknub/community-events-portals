@@ -15,6 +15,7 @@ interface Props {
   disabled?: boolean;
   className?: string;
   type?: "button" | "submit" | undefined;
+  "aria-label"?: string;
 
   // Word for primary or secondary
   variant?: "primary" | "secondary";
@@ -22,6 +23,8 @@ interface Props {
   longPress?: boolean;
   longPressInterval?: number;
   contentAlign?: "start" | "center" | "end";
+  /** Focus on mount, e.g. a confirm step's primary action (Enter confirms). */
+  autoFocus?: boolean;
 }
 export const Button: React.FC<React.PropsWithChildren<Props>> = ({
   children,
@@ -33,6 +36,8 @@ export const Button: React.FC<React.PropsWithChildren<Props>> = ({
   longPressInterval = 50,
   variant = "primary",
   contentAlign = "center",
+  "aria-label": ariaLabel,
+  autoFocus,
 }) => {
   const longPressEvents = useLongPress(
     (e) =>
@@ -77,8 +82,10 @@ export const Button: React.FC<React.PropsWithChildren<Props>> = ({
           className,
           { "cursor-not-allowed": disabled },
         )}
+        aria-label={ariaLabel}
         type={type}
         disabled={disabled}
+        autoFocus={autoFocus}
         style={{
           ...buttonVariables,
           borderStyle: "solid",

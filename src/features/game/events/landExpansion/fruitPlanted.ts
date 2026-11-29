@@ -1,22 +1,20 @@
 import Decimal from "decimal.js-light";
-import {
-  isTemporaryCollectibleActive,
-  isCollectibleBuilt,
-} from "features/game/lib/collectibleBuilt";
+import { isCollectibleBuilt } from "features/game/lib/collectibleBuilt";
 import { trackFarmActivity } from "features/game/types/farmActivity";
 import {
-  GreenHouseFruitSeedName,
+  type GreenHouseFruitSeedName,
   isPatchFruitSeed,
   PATCH_FRUIT_SEEDS,
-  PatchFruitSeedName,
+  type PatchFruitSeedName,
 } from "features/game/types/fruits";
-import { BoostName, GameState } from "features/game/types/game";
+import type { BoostName, GameState } from "features/game/types/game";
 import { randomInt } from "lib/utils/random";
 import { isWearableActive } from "features/game/lib/wearables";
 import { produce } from "immer";
 import { SEASONAL_SEEDS } from "features/game/types/seeds";
 import { isFullMoonBerry } from "./seedBought";
 import { updateBoostUsed } from "features/game/types/updateBoostUsed";
+import { getSkillLevel, SKILL_RANKS } from "features/game/types/bumpkinSkills";
 
 export type PlantFruitAction = {
   type: "fruit.planted";
@@ -37,8 +35,14 @@ function getHarvestsLeft({
   let harvestCount = harvestsLeft();
 
   if (isCollectibleBuilt({ name: "Immortal Pear", game: state })) {
-    if (state.bumpkin.skills["Pear Turbocharge"]) {
-      harvestCount += 2;
+    // Pear Turbocharge multiplies Immortal Pear's base +1 harvest by 2x/3x/4x
+    const pearTurbochargeLevel = getSkillLevel(
+      state.bumpkin.skills,
+      "Pear Turbocharge",
+    );
+    if (pearTurbochargeLevel) {
+      harvestCount +=
+        SKILL_RANKS["Pear Turbocharge"].ranks[pearTurbochargeLevel - 1];
     } else {
       harvestCount += 1;
     }
@@ -48,15 +52,17 @@ function getHarvestsLeft({
 
 function getHarvestRange({ state }: { state: GameState }) {
   let minHarvest = 3;
-  let maxHarvest = 6;
+  let maxHarvest = 5;
   if (isCollectibleBuilt({ name: "Immortal Pear", game: state })) {
-    if (state.bumpkin.skills["Pear Turbocharge"]) {
-      minHarvest += 2;
-      maxHarvest += 2;
-    } else {
-      minHarvest += 1;
-      maxHarvest += 1;
-    }
+    const pearTurbochargeLevel = getSkillLevel(
+      state.bumpkin.skills,
+      "Pear Turbocharge",
+    );
+    const bonus = pearTurbochargeLevel
+      ? SKILL_RANKS["Pear Turbocharge"].ranks[pearTurbochargeLevel - 1]
+      : 1;
+    minHarvest += bonus;
+    maxHarvest += bonus;
   }
 
   return { minHarvest, maxHarvest };
@@ -66,18 +72,25 @@ export function getPlantedAt(
   patchFruitSeedName: PatchFruitSeedName,
   game: GameState,
   createdAt: number,
-): { plantedAt: number; boostsUsed: BoostName[] } {
-  if (!patchFruitSeedName) return { plantedAt: createdAt, boostsUsed: [] };
-
-  const fruitTime = PATCH_FRUIT_SEEDS[patchFruitSeedName].plantSeconds;
+): {
+  plantedAt: number;
+  baseDurationMs: number;
+  boostsUsed: { name: BoostName; value: string }[];
+} {
   const { seconds: boostedTime, boostsUsed } = getFruitPatchTime(
     patchFruitSeedName,
     game,
   );
 
-  const offset = fruitTime - boostedTime;
-
-  return { plantedAt: createdAt - offset * 1000, boostsUsed };
+  // Speed-rate model: store the REAL plant/harvest time + a baseDurationMs
+  // carrying only the permanent boosts. The temporary boosts (totems / Orchard
+  // Hourglass / Toucan Shrine) are derived live from windows so they credit only
+  // the overlap and apply retroactively.
+  return {
+    plantedAt: createdAt,
+    baseDurationMs: boostedTime * 1000,
+    boostsUsed,
+  };
 }
 
 export const isBasicFruitSeed = (
@@ -89,44 +102,15 @@ export const isAdvancedFruitSeed = (
 ) => name === "Apple Seed" || name === "Banana Plant";
 
 /**
- * Generic boost for all fruit types - normal + greenhouse
- */
-export function getFruitTime({ game }: { game: GameState }): {
-  multiplier: number;
-  boostsUsed: BoostName[];
-} {
-  let seconds = 1;
-  const boostsUsed: BoostName[] = [];
-
-  const hasSuperTotem = isTemporaryCollectibleActive({
-    name: "Super Totem",
-    game,
-  });
-  const hasTimeWarpTotem = isTemporaryCollectibleActive({
-    name: "Time Warp Totem",
-    game,
-  });
-  if (hasSuperTotem || hasTimeWarpTotem) {
-    seconds = seconds * 0.5;
-    if (hasSuperTotem) boostsUsed.push("Super Totem");
-    if (hasTimeWarpTotem) boostsUsed.push("Time Warp Totem");
-  }
-
-  return { multiplier: seconds, boostsUsed };
-}
-
-/**
  * Based on boosts, how long a fruit will take to grow
  */
 export const getFruitPatchTime = (
   patchFruitSeedName: PatchFruitSeedName,
   game: GameState,
-): { seconds: number; boostsUsed: BoostName[] } => {
+): { seconds: number; boostsUsed: { name: BoostName; value: string }[] } => {
   const { bumpkin } = game;
   let seconds = PATCH_FRUIT_SEEDS[patchFruitSeedName]?.plantSeconds ?? 0;
-
-  const { multiplier: baseMultiplier, boostsUsed } = getFruitTime({ game });
-  seconds *= baseMultiplier;
+  const boostsUsed: { name: BoostName; value: string }[] = [];
 
   // Squirrel Monkey: 50% reduction
   if (
@@ -134,7 +118,7 @@ export const getFruitPatchTime = (
     isCollectibleBuilt({ name: "Squirrel Monkey", game })
   ) {
     seconds = seconds * 0.5;
-    boostsUsed.push("Squirrel Monkey");
+    boostsUsed.push({ name: "Squirrel Monkey", value: "x0.5" });
   }
 
   // Nana: 10% reduction
@@ -143,7 +127,7 @@ export const getFruitPatchTime = (
     isCollectibleBuilt({ name: "Nana", game })
   ) {
     seconds = seconds * 0.9;
-    boostsUsed.push("Nana");
+    boostsUsed.push({ name: "Nana", value: "x0.9" });
   }
 
   // Banana Onesie: 20% reduction
@@ -152,13 +136,19 @@ export const getFruitPatchTime = (
     isWearableActive({ name: "Banana Onesie", game })
   ) {
     seconds = seconds * 0.8;
-    boostsUsed.push("Banana Onesie");
+    boostsUsed.push({ name: "Banana Onesie", value: "x0.8" });
   }
 
   // Fruit Tune Box: 20% reduction
   if (isCollectibleBuilt({ name: "Fruit Tune Box", game })) {
     seconds = seconds * 0.8;
-    boostsUsed.push("Fruit Tune Box");
+    boostsUsed.push({ name: "Fruit Tune Box", value: "x0.8" });
+  }
+
+  // Duende Hat: 10% reduction
+  if (isWearableActive({ name: "Duende Hat", game })) {
+    seconds = seconds * 0.9;
+    boostsUsed.push({ name: "Duende Hat", value: "x0.9" });
   }
 
   // Lemon Tea Bath: 50% reduction
@@ -167,7 +157,7 @@ export const getFruitPatchTime = (
     isCollectibleBuilt({ name: "Lemon Tea Bath", game })
   ) {
     seconds = seconds * 0.5;
-    boostsUsed.push("Lemon Tea Bath");
+    boostsUsed.push({ name: "Lemon Tea Bath", value: "x0.5" });
   }
 
   // Lemon Frog: 25% reduction
@@ -176,7 +166,7 @@ export const getFruitPatchTime = (
     isCollectibleBuilt({ name: "Lemon Frog", game })
   ) {
     seconds = seconds * 0.75;
-    boostsUsed.push("Lemon Frog");
+    boostsUsed.push({ name: "Lemon Frog", value: "x0.75" });
   }
 
   // Tomato Clown: 50% reduction
@@ -185,7 +175,7 @@ export const getFruitPatchTime = (
     isCollectibleBuilt({ name: "Tomato Clown", game })
   ) {
     seconds = seconds * 0.5;
-    boostsUsed.push("Tomato Clown");
+    boostsUsed.push({ name: "Tomato Clown", value: "x0.5" });
   }
 
   // Cannon
@@ -194,43 +184,45 @@ export const getFruitPatchTime = (
     isCollectibleBuilt({ name: "Cannonball", game })
   ) {
     seconds = seconds * 0.75;
-    boostsUsed.push("Cannonball");
+    boostsUsed.push({ name: "Cannonball", value: "x0.75" });
   }
 
-  // Catchup Skill: 10% reduction
-  if (bumpkin.skills["Catchup"]) {
-    seconds = seconds * 0.9;
-    boostsUsed.push("Catchup");
+  // Catchup Skill: 10%/15%/20% growth-time reduction (scales with rank)
+  const catchupLevel = getSkillLevel(bumpkin.skills, "Catchup");
+  if (catchupLevel) {
+    const value = SKILL_RANKS["Catchup"].ranks[catchupLevel - 1];
+    seconds = seconds * value;
+    boostsUsed.push({ name: "Catchup", value: `x${value}` });
   }
 
-  // Long Pickings - -50% growth in Apple and Banana, but 2x in the rest
-  if (bumpkin.skills["Long Pickings"]) {
-    if (isAdvancedFruitSeed(patchFruitSeedName)) {
-      seconds = seconds * 0.5;
-    } else {
-      seconds = seconds * 2;
-    }
-    boostsUsed.push("Long Pickings");
+  // Long Pickings - faster Apple/Banana growth, slower for the rest (scales with rank)
+  const longPickingsLevel = getSkillLevel(bumpkin.skills, "Long Pickings");
+  if (longPickingsLevel) {
+    const { buff, debuff } = SKILL_RANKS["Long Pickings"];
+    const value = isAdvancedFruitSeed(patchFruitSeedName)
+      ? buff[longPickingsLevel - 1]
+      : debuff[longPickingsLevel - 1];
+    seconds = seconds * value;
+    boostsUsed.push({ name: "Long Pickings", value: `x${value}` });
   }
 
-  if (bumpkin.skills["Short Pickings"]) {
-    if (isBasicFruitSeed(patchFruitSeedName)) {
-      seconds = seconds * 0.5;
-    } else {
-      seconds = seconds * 2;
-    }
-    boostsUsed.push("Short Pickings");
+  // Short Pickings - faster Blueberry/Orange growth, slower for the rest (scales with rank)
+  const shortPickingsLevel = getSkillLevel(bumpkin.skills, "Short Pickings");
+  if (shortPickingsLevel) {
+    const { buff, debuff } = SKILL_RANKS["Short Pickings"];
+    const value = isBasicFruitSeed(patchFruitSeedName)
+      ? buff[shortPickingsLevel - 1]
+      : debuff[shortPickingsLevel - 1];
+    seconds = seconds * value;
+    boostsUsed.push({ name: "Short Pickings", value: `x${value}` });
   }
 
-  if (isTemporaryCollectibleActive({ name: "Orchard Hourglass", game })) {
-    seconds *= 0.75;
-    boostsUsed.push("Orchard Hourglass");
-  }
-
-  if (isTemporaryCollectibleActive({ name: "Toucan Shrine", game })) {
-    seconds *= 0.75;
-    boostsUsed.push("Toucan Shrine");
-  }
+  // The temporary boosts are never baked in: the totems, Orchard Hourglass and
+  // Toucan Shrine are retroactive speed-rate windows (see boostWindows), and
+  // Turbofruit Mix is a live per-patch 1.25× window from when it was applied
+  // (see getTurbofruitMixWindows). What remains is the permanent-boost-only
+  // base duration; the temporary boosts aren't recorded in boostsUsed either,
+  // since their contribution is derived over the grow.
 
   return { seconds, boostsUsed };
 };
@@ -308,7 +300,7 @@ export function plantFruit({
       stateCopy.inventory[action.seed]?.minus(1);
 
     const fruitName = PATCH_FRUIT_SEEDS[action.seed].yield;
-    const { plantedAt, boostsUsed } = getPlantedAt(
+    const { plantedAt, baseDurationMs, boostsUsed } = getPlantedAt(
       action.seed,
       stateCopy,
       createdAt,
@@ -319,6 +311,9 @@ export function plantFruit({
       harvestedAt: 0,
       // Value will be overridden by BE
       harvestsLeft: harvestCount,
+      // Real plantedAt + permanent-boost-only base duration; the temporary
+      // boosts are derived live from windows at read time.
+      baseDurationMs,
     };
 
     stateCopy.farmActivity = trackFarmActivity(

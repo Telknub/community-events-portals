@@ -1,5 +1,7 @@
 import React, { useContext, useState } from "react";
+import Decimal from "decimal.js-light";
 import { Transition } from "@headlessui/react";
+import classNames from "classnames";
 
 import emptyPot from "assets/greenhouse/greenhouse_pot.webp";
 import grapeSeedling from "assets/greenhouse/grape_seedling.webp";
@@ -15,22 +17,29 @@ import riceGrowing from "assets/greenhouse/rice_growing.webp";
 import riceAlmost from "assets/greenhouse/rice_almost.webp";
 import riceReady from "assets/greenhouse/rice_ready.webp";
 import barrelIcon from "assets/resources/oil_barrel.webp";
+import powerup from "assets/icons/level_up.png";
 
 import { PIXEL_SCALE } from "features/game/lib/constants";
-import {
+import type {
   GreenHouseCropName,
   GreenHouseCropSeedName,
 } from "features/game/types/crops";
-import { GreenHouseFruitName } from "features/game/types/fruits";
+import type { GreenHouseFruitName } from "features/game/types/fruits";
 import { Context } from "features/game/GameProvider";
-import { MachineState } from "features/game/lib/gameMachine";
+import type { MachineState } from "features/game/lib/gameMachine";
 import { useSelector } from "@xstate/react";
 import { ProgressBar } from "components/ui/ProgressBar";
+import { getGreenhouseReadyAt } from "features/game/events/landExpansion/greenhouseReadiness";
 import {
-  getGreenhouseCropYieldAmount,
-  getReadyAt,
-} from "features/game/events/landExpansion/harvestGreenHouse";
-import { ITEM_DETAILS } from "features/game/types/images";
+  getGreenhouseBoostWindows,
+  getGreenhouseGlowWindows,
+} from "features/game/lib/boostWindows";
+import { useNodeTimer } from "features/game/lib/useNodeTimer";
+import { GREENHOUSE_CROP_TIME_SECONDS } from "features/game/lib/greenhouseGrowTimes";
+import {
+  ITEM_DETAILS,
+  getTranslatedItemName,
+} from "features/game/types/images";
 import {
   getOilUsage,
   SEED_TO_PLANT,
@@ -38,10 +47,17 @@ import {
 import { QuickSelect } from "./QuickSelect";
 import { SUNNYSIDE } from "assets/sunnyside";
 import { Label } from "components/ui/Label";
-import { secondsToString } from "lib/utils/time";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { formatNumber } from "lib/utils/formatNumber";
-import { useCountdown } from "lib/utils/hooks/useCountdown";
+import {
+  GREENHOUSE_COMPOST,
+  type GreenhouseCompostName,
+} from "features/game/types/composters";
+import type {
+  GreenhouseFertiliser,
+  InventoryItemName,
+} from "features/game/types/game";
+import { TimerPopover } from "features/island/common/TimerPopover";
 
 type Stage = "seedling" | "growing" | "almost" | "ready";
 const PLANT_STAGES: Record<
@@ -73,6 +89,43 @@ interface Props {
 }
 
 const _state = (state: MachineState) => state.context.state;
+const clampPercentage = (value: number) => Math.min(Math.max(value, 0), 100);
+
+const GreenhousePotFertiliserBadges: React.FC<{
+  fertiliser?: GreenhouseFertiliser;
+}> = ({ fertiliser }) => {
+  const name = fertiliser?.name;
+  if (!name) return null;
+
+  return (
+    <>
+      {name === "Greenhouse Goodie" && (
+        <img
+          src={powerup}
+          alt=""
+          className="absolute z-10 pointer-events-none"
+          style={{
+            width: `${PIXEL_SCALE * 5}px`,
+            bottom: `${PIXEL_SCALE * 2}px`,
+            right: `${PIXEL_SCALE * 0}px`,
+          }}
+        />
+      )}
+      {name === "Greenhouse Glow" && (
+        <img
+          src={SUNNYSIDE.icons.stopwatch}
+          alt=""
+          className="absolute z-10 pointer-events-none"
+          style={{
+            width: `${PIXEL_SCALE * 6}px`,
+            bottom: `${PIXEL_SCALE * 2}px`,
+            right: `${PIXEL_SCALE * 0}px`,
+          }}
+        />
+      )}
+    </>
+  );
+};
 
 export const GreenhousePot: React.FC<Props> = ({ id }) => {
   const {
@@ -94,22 +147,61 @@ export const GreenhousePot: React.FC<Props> = ({ id }) => {
   const [harvestedAmount, setHarvestedAmount] = useState<number>(0);
 
   const state = useSelector(gameService, _state);
+
   const { inventory, greenhouse } = state;
   const { pots } = greenhouse;
 
   const pot = pots[id];
   const growingPlant = pot?.plant;
+  const potFertiliser = pot?.fertiliser;
 
   const plantedAt = growingPlant?.plantedAt ?? 0;
+  // The ready time is derived live from the boost windows.
   const readyAt = growingPlant
-    ? getReadyAt({
-        plant: growingPlant.name,
-        createdAt: plantedAt,
-      })
+    ? getGreenhouseReadyAt(growingPlant, state, potFertiliser)
     : 0;
-  const harvestSeconds = (readyAt - plantedAt) / 1000;
-  const { totalSeconds: secondsLeft } = useCountdown(readyAt);
-  const percentage = ((harvestSeconds - secondsLeft) / harvestSeconds) * 100;
+
+  // Live windowed greenhouse speed boosts (totems / Tortoise Shrine / Harvest
+  // Hourglass for the crops + this pot's Greenhouse Glow fertiliser). Computed
+  // inline — this component already subscribes to the whole game state.
+  const boostWindows = growingPlant
+    ? [
+        ...getGreenhouseBoostWindows(state, growingPlant.name),
+        ...getGreenhouseGlowWindows(potFertiliser),
+      ]
+    : [];
+  // A plant with no marker reads as its raw grow time.
+  const baseDurationMs = growingPlant
+    ? (growingPlant.baseDurationMs ??
+      GREENHOUSE_CROP_TIME_SECONDS[growingPlant.name] * 1000)
+    : undefined;
+  // `boostedTime` is WORK banked across Greenhouse building moves, folded into
+  // the bar's total so visual progress is preserved (readiness already accounts
+  // for it).
+  const bankedWorkMs = growingPlant?.boostedTime ?? 0;
+
+  const { now, workLeftSeconds, countdownSeconds } = useNodeTimer({
+    startedAt: plantedAt,
+    baseDurationMs,
+    windows: boostWindows,
+    fallbackReadyAt: readyAt,
+    live: !!growingPlant,
+  });
+
+  // Remaining WORK — drives the progress fill and the "is it still growing"
+  // gates below; work does not drain at wall-clock rate while a boost runs.
+  const secondsLeft =
+    readyAt > 0 || baseDurationMs !== undefined
+      ? Math.max(Math.ceil(workLeftSeconds), 0)
+      : 0;
+  // The wall-clock reading, for the labels.
+  const displaySecondsLeft = Math.max(Math.ceil(countdownSeconds), 0);
+  const totalSeconds =
+    baseDurationMs !== undefined ? (baseDurationMs + bankedWorkMs) / 1000 : 0;
+  const percentage =
+    totalSeconds > 0
+      ? clampPercentage(((totalSeconds - secondsLeft) / totalSeconds) * 100)
+      : 100;
 
   const { usage: oilRequired } = getOilUsage({
     seed: selectedItem as GreenHouseCropSeedName,
@@ -140,9 +232,22 @@ export const GreenhousePot: React.FC<Props> = ({ id }) => {
     gameService.send("greenhouse.planted", { id, seed });
   };
 
+  const canApplyGreenhouseFertiliser = (item?: InventoryItemName) => {
+    const invItem = item ?? selectedItem;
+    return !!invItem && invItem in GREENHOUSE_COMPOST && !potFertiliser;
+  };
+
+  const tryApplyGreenhouseFertiliser = (item?: InventoryItemName) => {
+    if (!canApplyGreenhouseFertiliser(item)) return false;
+    gameService.send("greenhouse.fertilised", {
+      id,
+      fertiliser: (item ?? selectedItem) as GreenhouseCompostName,
+    });
+    return true;
+  };
   if (!pot?.plant) {
     return (
-      <div style={{ width: `${PIXEL_SCALE * 28}px` }}>
+      <div className="relative" style={{ width: `${PIXEL_SCALE * 28}px` }}>
         {/* Harvest Animation */}
         {showAnimations && (
           <Transition
@@ -214,11 +319,28 @@ export const GreenhousePot: React.FC<Props> = ({ id }) => {
           </Label>
         </Transition>
 
+        <GreenhousePotFertiliserBadges fertiliser={potFertiliser} />
+        {/* Nothing planted: the same ! the Greenhouse shows on the farm. */}
+        <img
+          src={SUNNYSIDE.icons.expression_alerted}
+          alt=""
+          className={classNames("absolute pointer-events-none z-20", {
+            ready: showAnimations,
+          })}
+          style={{
+            width: `${PIXEL_SCALE * 4}px`,
+            left: `calc(50% - ${PIXEL_SCALE * 2}px)`,
+            top: `${PIXEL_SCALE * -10}px`,
+          }}
+        />
         <img
           src={emptyPot}
           className="cursor-pointer hover:img-highlight"
           style={{ width: `${PIXEL_SCALE * 28}px` }}
-          onClick={() => plantSeed()}
+          onClick={() => {
+            if (tryApplyGreenhouseFertiliser()) return;
+            plantSeed();
+          }}
         />
       </div>
     );
@@ -226,26 +348,31 @@ export const GreenhousePot: React.FC<Props> = ({ id }) => {
 
   const harvest = async () => {
     if (!pot.plant) return;
-    if (Date.now() < readyAt) {
+    if (
+      selectedItem &&
+      selectedItem in GREENHOUSE_COMPOST &&
+      !potFertiliser &&
+      now < readyAt
+    ) {
+      tryApplyGreenhouseFertiliser();
+      return;
+    }
+    if (now < readyAt) {
       setShowTimeRemaining(true);
       await new Promise((res) => setTimeout(res, 2000));
       setShowTimeRemaining(false);
       return;
     }
 
-    setHarvestedName(pot.plant.name);
+    const name = pot.plant.name;
+    const before = state.inventory[name] ?? new Decimal(0);
+    const newState = gameService.send("greenhouse.harvested", { id });
+    // Show what the harvest actually credited: the reducer runs at the click's
+    // time, which a preview clock can lag (the yield can depend on the time).
+    const after = newState.context.state.inventory[name] ?? new Decimal(0);
 
-    setHarvestedAmount(
-      pot.plant.amount ??
-        getGreenhouseCropYieldAmount({
-          crop: pot.plant.name,
-          game: state,
-          createdAt: Date.now(),
-          criticalDrop: (name) => !!(pot.plant?.criticalHit?.[name] ?? 0),
-        }).amount,
-    );
-
-    gameService.send("greenhouse.harvested", { id });
+    setHarvestedName(name);
+    setHarvestedAmount(after.minus(before).toNumber());
 
     if (showAnimations) {
       setShowHarvested(true);
@@ -267,7 +394,8 @@ export const GreenhousePot: React.FC<Props> = ({ id }) => {
   }
 
   return (
-    <div style={{ width: `${PIXEL_SCALE * 28}px` }}>
+    <div className="relative" style={{ width: `${PIXEL_SCALE * 28}px` }}>
+      <GreenhousePotFertiliserBadges fertiliser={potFertiliser} />
       <img
         src={PLANT_STAGES[pot.plant.name][stage]}
         className="cursor-pointer hover:img-highlight"
@@ -285,7 +413,7 @@ export const GreenhousePot: React.FC<Props> = ({ id }) => {
         >
           <ProgressBar
             percentage={percentage}
-            seconds={secondsLeft}
+            seconds={displaySecondsLeft}
             formatLength="short"
             type="progress"
           />
@@ -305,15 +433,12 @@ export const GreenhousePot: React.FC<Props> = ({ id }) => {
         className="flex top-0 left-[90%] absolute z-40 shadow-md w-[200px]"
         as="div"
       >
-        <Label
-          type="info"
-          icon={ITEM_DETAILS[pot.plant.name].image}
-          secondaryIcon={SUNNYSIDE.icons.stopwatch}
-        >
-          {`${pot.plant.name}: ${secondsToString(secondsLeft, {
-            length: "medium",
-          })}`}
-        </Label>
+        <TimerPopover
+          image={ITEM_DETAILS[pot.plant.name].image}
+          description={getTranslatedItemName(pot.plant.name)}
+          showPopover={showTimeRemaining && !canApplyGreenhouseFertiliser()}
+          timeLeft={displaySecondsLeft}
+        />
       </Transition>
     </div>
   );

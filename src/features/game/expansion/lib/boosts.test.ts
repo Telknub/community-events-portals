@@ -16,7 +16,7 @@ describe("boosts", () => {
         },
         now: new Date(),
       }),
-    ).toEqual(CROPS.Sunflower.sellPrice * 2);
+    ).toEqual({ price: CROPS.Sunflower.sellPrice * 2, boostsUsed: [] });
   });
 
   it("removes crop shortage price after 2 hours", () => {
@@ -32,7 +32,7 @@ describe("boosts", () => {
         },
         now,
       }),
-    ).toEqual(CROPS.Sunflower.sellPrice);
+    ).toEqual({ price: CROPS.Sunflower.sellPrice, boostsUsed: [] });
   });
 
   it("applies special event pricing", () => {
@@ -59,7 +59,7 @@ describe("boosts", () => {
           },
         },
       }),
-    ).toEqual(PATCH_FRUIT.Tomato.sellPrice * 1.05);
+    ).toEqual({ price: PATCH_FRUIT.Tomato.sellPrice * 1.05, boostsUsed: [] });
   });
 
   it("does not apply special event pricing if ineligible", () => {
@@ -86,7 +86,7 @@ describe("boosts", () => {
           },
         },
       }),
-    ).toEqual(PATCH_FRUIT.Tomato.sellPrice);
+    ).toEqual({ price: PATCH_FRUIT.Tomato.sellPrice, boostsUsed: [] });
   });
 
   it("applies Green Thumb boost to crop", () => {
@@ -105,7 +105,10 @@ describe("boosts", () => {
         },
         now,
       }),
-    ).toEqual(CROPS.Sunflower.sellPrice * 1.05);
+    ).toEqual({
+      price: CROPS.Sunflower.sellPrice * 1.05,
+      boostsUsed: [{ name: "Green Thumb", value: "+0.05" }],
+    });
   });
 
   it("does not apply Green Thumb boost to non crops", () => {
@@ -124,7 +127,7 @@ describe("boosts", () => {
         },
         now,
       }),
-    ).toEqual(PATCH_FRUIT.Tomato.sellPrice);
+    ).toEqual({ price: PATCH_FRUIT.Tomato.sellPrice, boostsUsed: [] });
   });
 
   it("applies Coin Swindler boost to crop", () => {
@@ -148,10 +151,94 @@ describe("boosts", () => {
         },
         now,
       }),
-    ).toEqual(CROPS.Sunflower.sellPrice * 1.1);
+    ).toEqual({
+      price: CROPS.Sunflower.sellPrice * 1.1,
+      boostsUsed: [{ name: "Coin Swindler", value: "+0.1" }],
+    });
   });
 
-  it("applies Coin Swindler boost to crop", () => {
+  it("applies rank 2 Coin Swindler boost to crop", () => {
+    const now = new Date();
+    expect(
+      getSellPrice({
+        item: CROPS.Sunflower,
+        game: {
+          ...TEST_FARM,
+          bumpkin: {
+            ...TEST_FARM.bumpkin,
+            skills: {
+              "Coin Swindler": 2,
+            },
+          },
+          inventory: {
+            "Basic Land": new Decimal(3),
+          },
+          // Game started over 2 hours ago
+          createdAt: now.getTime() - 2 * 60 * 60 * 1000 - 1,
+        },
+        now,
+      }),
+    ).toEqual({
+      price: CROPS.Sunflower.sellPrice * 1.2,
+      boostsUsed: [{ name: "Coin Swindler", value: "+0.2" }],
+    });
+  });
+
+  it("applies rank 3 Coin Swindler boost to crop", () => {
+    const now = new Date();
+    expect(
+      getSellPrice({
+        item: CROPS.Sunflower,
+        game: {
+          ...TEST_FARM,
+          bumpkin: {
+            ...TEST_FARM.bumpkin,
+            skills: {
+              "Coin Swindler": 3,
+            },
+          },
+          inventory: {
+            "Basic Land": new Decimal(3),
+          },
+          // Game started over 2 hours ago
+          createdAt: now.getTime() - 2 * 60 * 60 * 1000 - 1,
+        },
+        now,
+      }),
+    ).toEqual({
+      price: CROPS.Sunflower.sellPrice * 1.3,
+      boostsUsed: [{ name: "Coin Swindler", value: "+0.3" }],
+    });
+  });
+
+  it("does not apply rank 2 Coin Swindler boost to non crops", () => {
+    const now = new Date();
+    expect(
+      getSellPrice({
+        item: PATCH_FRUIT.Tomato,
+        game: {
+          ...TEST_FARM,
+          bumpkin: {
+            ...TEST_FARM.bumpkin,
+            skills: {
+              "Coin Swindler": 2,
+            },
+          },
+          inventory: {
+            "Basic Land": new Decimal(3),
+          },
+          // Game started over 2 hours ago
+          createdAt: now.getTime() - 2 * 60 * 60 * 1000 - 1,
+        },
+        now,
+      }),
+    ).toEqual({
+      price: PATCH_FRUIT.Tomato.sellPrice,
+      boostsUsed: [],
+    });
+  });
+
+  it("does not apply Coin Swindler boost to non crops", () => {
     const now = new Date();
     expect(
       getSellPrice({
@@ -172,7 +259,10 @@ describe("boosts", () => {
         },
         now,
       }),
-    ).toEqual(PATCH_FRUIT.Tomato.sellPrice);
+    ).toEqual({
+      price: PATCH_FRUIT.Tomato.sellPrice,
+      boostsUsed: [],
+    });
   });
 
   it("boosts are additive", () => {
@@ -197,6 +287,12 @@ describe("boosts", () => {
         },
         now,
       }),
-    ).toEqual(CROPS.Sunflower.sellPrice * 2.15);
+    ).toEqual({
+      price: CROPS.Sunflower.sellPrice * 2.15,
+      boostsUsed: [
+        { name: "Green Thumb", value: "+0.05" },
+        { name: "Coin Swindler", value: "+0.1" },
+      ],
+    });
   });
 });

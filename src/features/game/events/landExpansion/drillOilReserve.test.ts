@@ -5,9 +5,14 @@ import {
   OIL_RESERVE_RECOVERY_TIME,
   drillOilReserve,
   getDrilledAt,
+  canDrillOilReserve,
+  getOilReserveReadyAt,
+  getOilDropAmount,
+  getOilRecoveryTimeForDisplay,
 } from "./drillOilReserve";
 import { TEST_FARM } from "features/game/lib/constants";
 import { TEST_BUMPKIN } from "features/game/lib/bumpkinData";
+import type { GameState } from "features/game/types/game";
 
 describe("drillOilReserve", () => {
   it("throws an error if the oil reserve does not exist", () => {
@@ -581,31 +586,65 @@ describe("drillOilReserve", () => {
     );
   });
 
-  describe("getDrilledAt", () => {
-    it("replenishes oil twice as fast with Dev Wrench", () => {
-      const now = Date.now();
+  describe("windowed", () => {
+    const HOUR = 60 * 60 * 1000;
+    const BASE_MS = OIL_RESERVE_RECOVERY_TIME * 1000;
 
-      const { time } = getDrilledAt({
-        game: {
+    it("stores the real drill time + a permanent-only baseDurationMs", () => {
+      const now = Date.now();
+      const game = drillOilReserve({
+        action: { id: "1", type: "oilReserve.drilled" },
+        state: {
           ...TEST_FARM,
-          bumpkin: {
-            ...TEST_BUMPKIN,
-            equipped: {
-              ...TEST_BUMPKIN.equipped,
-              tool: "Dev Wrench",
+          inventory: { "Oil Drill": new Decimal(2) },
+          oilReserves: {
+            "1": {
+              x: 1,
+              y: 1,
+              createdAt: 0,
+              drilled: 0,
+              oil: { drilledAt: 0 },
             },
           },
         },
         createdAt: now,
       });
-
-      expect(time).toEqual(now - OIL_RESERVE_RECOVERY_TIME * 0.5 * 1000);
+      const reserve = game.oilReserves["1"];
+      expect(reserve.oil.drilledAt).toBe(now);
+      expect(reserve.oil.baseDurationMs).toBe(BASE_MS);
     });
 
-    it("replenishes oil in 20% less time with Oil Be Back", () => {
+    it("bakes permanent boosts (Dev Wrench x0.5) into baseDurationMs, not a back-date", () => {
       const now = Date.now();
+      const game = drillOilReserve({
+        action: { id: "1", type: "oilReserve.drilled" },
+        state: {
+          ...TEST_FARM,
+          inventory: { "Oil Drill": new Decimal(2) },
+          bumpkin: {
+            ...TEST_BUMPKIN,
+            equipped: { ...TEST_BUMPKIN.equipped, tool: "Dev Wrench" },
+          },
+          oilReserves: {
+            "1": {
+              x: 1,
+              y: 1,
+              createdAt: 0,
+              drilled: 0,
+              oil: { drilledAt: 0 },
+            },
+          },
+        },
+        createdAt: now,
+      });
+      const reserve = game.oilReserves["1"];
+      expect(reserve.oil.drilledAt).toBe(now);
+      expect(reserve.oil.baseDurationMs).toBe(BASE_MS * 0.5);
+    });
 
-      const { time } = getDrilledAt({
+    it("bakes Oil Be Back (x0.8) into baseDurationMs, not a back-date", () => {
+      const now = Date.now();
+      const { time, baseDurationMs } = getDrilledAt({
         game: {
           ...TEST_FARM,
           bumpkin: {
@@ -615,8 +654,227 @@ describe("drillOilReserve", () => {
         },
         createdAt: now,
       });
-
-      expect(time).toEqual(now - OIL_RESERVE_RECOVERY_TIME * 0.2 * 1000);
+      expect(time).toBe(now);
+      expect(baseDurationMs).toBe(BASE_MS * 0.8);
     });
+
+    it("excludes the Stag Shrine time half from baseDurationMs and boostsUsed", () => {
+      const now = Date.now();
+      const game: GameState = {
+        ...TEST_FARM,
+        collectibles: {
+          "Stag Shrine": [
+            {
+              id: "1",
+              coordinates: { x: 3, y: 3 },
+              createdAt: now,
+              readyAt: now,
+            },
+          ],
+        },
+      };
+      const { time, baseDurationMs, boostsUsed } = getDrilledAt({
+        game,
+        createdAt: now,
+      });
+      expect(time).toBe(now);
+      // Stag Shrine's time half is a window, NOT baked into baseDurationMs.
+      expect(baseDurationMs).toBe(BASE_MS);
+      expect(boostsUsed.map((b) => b.name)).not.toContain("Stag Shrine");
+    });
+
+    it("keeps the +15 Stag Shrine yield on the 3rd drill (yield half stays baked)", () => {
+      const now = Date.now();
+      const game = drillOilReserve({
+        action: { id: "1", type: "oilReserve.drilled" },
+        state: {
+          ...TEST_FARM,
+          inventory: { "Oil Drill": new Decimal(2) },
+          collectibles: {
+            "Stag Shrine": [
+              {
+                id: "1",
+                coordinates: { x: 3, y: 3 },
+                createdAt: now,
+                readyAt: now,
+              },
+            ],
+          },
+          oilReserves: {
+            "1": {
+              x: 1,
+              y: 1,
+              createdAt: 0,
+              drilled: 2,
+              oil: { drilledAt: 0 },
+            },
+          },
+        },
+        createdAt: now,
+      });
+      expect(game.inventory.Oil?.toNumber()).toBe(
+        BASE_OIL_DROP_AMOUNT + OIL_BONUS_DROP_AMOUNT + 15,
+      );
+    });
+
+    it("readies a reserve 1.35x sooner under an active Stag Shrine", () => {
+      const now = Date.now();
+      const game: GameState = {
+        ...TEST_FARM,
+        collectibles: {
+          "Stag Shrine": [
+            {
+              id: "1",
+              coordinates: { x: 3, y: 3 },
+              createdAt: now,
+              readyAt: now,
+            },
+          ],
+        },
+        oilReserves: {
+          "1": {
+            x: 1,
+            y: 1,
+            createdAt: now,
+            drilled: 1,
+            oil: { drilledAt: now, baseDurationMs: BASE_MS },
+          },
+        },
+      };
+      const reserve = game.oilReserves["1"];
+      const readyAt = getOilReserveReadyAt(reserve, game);
+      // The whole recovery falls inside the 7-day Stag window → base / 1.35.
+      expect(readyAt - now).toBeCloseTo(BASE_MS / 1.35, 0);
+      expect(canDrillOilReserve(reserve, game, readyAt + 1)).toBe(true);
+      expect(canDrillOilReserve(reserve, game, readyAt - 1)).toBe(false);
+    });
+
+    it("credits an expired/partial Stag Shrine window to an in-progress reserve", () => {
+      const T0 = Date.now();
+      const base = 20 * HOUR;
+      const game: GameState = {
+        ...TEST_FARM,
+        collectibles: {
+          "Stag Shrine": [
+            {
+              id: "1",
+              coordinates: { x: 3, y: 3 },
+              createdAt: T0,
+              removedAt: T0 + 10 * HOUR, // active only the first 10h
+              readyAt: T0,
+            },
+          ],
+        },
+        oilReserves: {
+          "1": {
+            x: 1,
+            y: 1,
+            createdAt: T0,
+            drilled: 1,
+            oil: { drilledAt: T0, baseDurationMs: base },
+          },
+        },
+      };
+      // 10h @1.35 = 13.5h of work, leaving 6.5h @1x → readyAt = T0 + 16.5h.
+      expect(getOilReserveReadyAt(game.oilReserves["1"], game)).toBe(
+        T0 + 16.5 * HOUR,
+      );
+    });
+
+    it("is not drillable exactly at readyAt (strict >)", () => {
+      const now = Date.now();
+      const game: GameState = {
+        ...TEST_FARM,
+        oilReserves: {
+          "1": {
+            x: 1,
+            y: 1,
+            createdAt: now,
+            drilled: 1,
+            oil: { drilledAt: now, baseDurationMs: BASE_MS },
+          },
+        },
+      };
+      const reserve = game.oilReserves["1"];
+      const readyAt = getOilReserveReadyAt(reserve, game); // no window → now + base
+      expect(readyAt).toBe(now + BASE_MS);
+      expect(canDrillOilReserve(reserve, game, readyAt)).toBe(false);
+      expect(canDrillOilReserve(reserve, game, readyAt + 1)).toBe(true);
+    });
+  });
+
+  describe("Machinery skill upgrades (ranks)", () => {
+    const reserveNoBonus = {
+      x: 1,
+      y: 1,
+      createdAt: 0,
+      drilled: 0,
+      oil: { drilledAt: 0 },
+    };
+
+    describe("Oil Extraction (getOilDropAmount +yield)", () => {
+      // Rank 1 reproduces the pre-upgrade +1.
+      it.each([
+        [1, 1],
+        [2, 1.5],
+        [3, 2],
+      ])("rank %i => +%f Oil", (rank, bonus) => {
+        const { amount } = getOilDropAmount(
+          {
+            ...TEST_FARM,
+            bumpkin: {
+              ...TEST_FARM.bumpkin,
+              skills: { "Oil Extraction": rank },
+            },
+          },
+          reserveNoBonus,
+          Date.now(),
+        );
+        expect(amount).toBe(BASE_OIL_DROP_AMOUNT + bonus);
+      });
+    });
+
+    describe("Oil Be Back (getOilRecoveryTimeForDisplay xtime)", () => {
+      // Rank 1 reproduces the pre-upgrade x0.8.
+      it.each([
+        [1, 0.8],
+        [2, 0.7],
+        [3, 0.6],
+      ])("rank %i => x%f recovery time", (rank, mult) => {
+        const { recoveryTimeMs } = getOilRecoveryTimeForDisplay({
+          game: {
+            ...TEST_FARM,
+            bumpkin: {
+              ...TEST_FARM.bumpkin,
+              skills: { "Oil Be Back": rank },
+            },
+          },
+        });
+        expect(recoveryTimeMs).toBeCloseTo(
+          OIL_RESERVE_RECOVERY_TIME * mult * 1000,
+          5,
+        );
+      });
+    });
+  });
+});
+
+describe("Ladybug Cow", () => {
+  it("gives +1 Oil", () => {
+    const { amount, boostsUsed } = getOilDropAmount(
+      {
+        ...TEST_FARM,
+        collectibles: {
+          "Ladybug Cow": [
+            { id: "1", createdAt: 0, coordinates: { x: 0, y: 0 }, readyAt: 0 },
+          ],
+        },
+      },
+      { createdAt: 0, drilled: 0, oil: { drilledAt: 0 } },
+      Date.now(),
+    );
+
+    expect(amount).toEqual(BASE_OIL_DROP_AMOUNT + 1);
+    expect(boostsUsed).toContainEqual({ name: "Ladybug Cow", value: "+1" });
   });
 });

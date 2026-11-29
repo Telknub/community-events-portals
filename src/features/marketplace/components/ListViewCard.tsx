@@ -6,15 +6,15 @@ import lightning from "assets/icons/lightning.png";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { formatNumber } from "lib/utils/formatNumber";
 import { getItemId } from "../lib/offers";
-import { TradeableDisplay } from "../lib/tradeables";
+import type { TradeableDisplay } from "../lib/tradeables";
 import { isTradeResource } from "features/game/actions/tradeLimits";
-import { InventoryItemName } from "features/game/types/game";
+import type { InventoryItemName } from "features/game/types/game";
 import { secondsToString } from "lib/utils/time";
 import { SUNNYSIDE } from "assets/sunnyside";
 import { Context } from "features/game/GameProvider";
-import { MachineState } from "features/game/lib/gameMachine";
+import type { MachineState } from "features/game/lib/gameMachine";
 import { useSelector } from "@xstate/react";
-import { BumpkinItem } from "features/game/types/bumpkin";
+import type { BumpkinItem } from "features/game/types/bumpkin";
 import { CountLabel } from "components/ui/CountLabel";
 import classNames from "classnames";
 import { ListViewImage } from "./ListViewImage";
@@ -22,6 +22,12 @@ import petNFTEggMarketplace from "assets/pets/pet-nft-egg-marketplace.webp";
 import { getPetLevel } from "features/game/types/pets";
 import { Label } from "components/ui/Label";
 import { useNow } from "lib/utils/hooks/useNow";
+import { getCurrentChapter } from "features/game/types/chapters";
+import {
+  CHAPTER_CROP_WEEK,
+  CHAPTER_CROP_WEEK_CROP,
+  isChapterCropWeekActive,
+} from "features/game/types/chapterCropWeek";
 
 type Props = {
   details: TradeableDisplay;
@@ -29,6 +35,7 @@ type Props = {
   lastSalePrice?: Decimal;
   onClick?: () => void;
   expiresAt?: number;
+  variant?: "default" | "favorites";
 };
 
 const _inventoryCount = (name: InventoryItemName) => (state: MachineState) =>
@@ -46,6 +53,7 @@ export const ListViewCard: React.FC<Props> = ({
   lastSalePrice,
   onClick,
   expiresAt,
+  variant = "default",
 }) => {
   const [isHover, setIsHover] = useState(false);
   const { gameService } = useContext(Context);
@@ -69,8 +77,11 @@ export const ListViewCard: React.FC<Props> = ({
   const budsCount = useSelector(gameService, _budsCount(itemId));
   const petsCount = useSelector(gameService, _petsCount(itemId));
 
+  const isCluckCoin = name === "CluckCoin";
   const isResources =
     isTradeResource(name as InventoryItemName) && type === "collectibles";
+  const isNft = details.type === "buds" || details.type === "pets";
+  const isFavoritesVariant = variant === "favorites";
 
   // Check inventory count
   const getTotalCount = () => {
@@ -102,15 +113,33 @@ export const ListViewCard: React.FC<Props> = ({
         onClick={onClick}
         variant="card"
         className="h-full flex flex-col"
+        // Reachable and openable from the keyboard (Tab, then Enter/Space).
+        data-marketplace-card
+        role={onClick ? "button" : undefined}
+        tabIndex={onClick ? 0 : undefined}
+        onKeyDown={(e) => {
+          if (!onClick || (e.key !== "Enter" && e.key !== " ")) return;
+          e.preventDefault();
+          onClick();
+        }}
       >
         <div
           className={classNames("flex flex-col items-center relative", {
-            "h-[70px] p-2 pt-4":
-              details.type !== "buds" && details.type !== "pets",
-            "h-32": details.type === "buds",
-            "h-[138px]": details.type === "pets",
+            "h-[70px] p-2 pt-4": !isNft && !isFavoritesVariant,
+            "h-[138px] p-2 pt-4": !isNft && isFavoritesVariant,
+            "h-32": details.type === "buds" && !isFavoritesVariant,
+            "h-[138px]":
+              details.type === "pets" ||
+              (details.type === "buds" && isFavoritesVariant),
           })}
         >
+          {isCluckCoin && (
+            <div className="absolute top-1 right-1 z-20">
+              <Label type="info" className="!text-xxs px-1 py-0">
+                {t("marketplace.new")}
+              </Label>
+            </div>
+          )}
           <ListViewImage
             name={name}
             image={image}
@@ -118,7 +147,8 @@ export const ListViewCard: React.FC<Props> = ({
               details.type === "pets" ? petNFTEggMarketplace : undefined
             }
             type={type}
-            isResources={isResources}
+            isResources={isResources || isCluckCoin}
+            variant={variant}
           />
         </div>
 
@@ -199,23 +229,37 @@ export const ListViewCard: React.FC<Props> = ({
             </div>
           ))}
 
-          {expiresAt && (
+          {expiresAt && getCurrentChapter(now) === "Paw Prints" && (
             <div className="flex items-center">
               <img src={SUNNYSIDE.icons.stopwatch} className="h-4 mr-1" />
               <p className="text-xs truncate pb-0.5">
                 {" "}
-                {`${secondsToString((expiresAt - now) / 1000, {
-                  length: "short",
-                })} left`}
+                {t("vipExpiry.timeLeft", {
+                  time: secondsToString((expiresAt - now) / 1000, {
+                    length: "short",
+                  }),
+                })}
+              </p>
+            </div>
+          )}
+
+          {name === CHAPTER_CROP_WEEK_CROP && isChapterCropWeekActive(now) && (
+            <div className="flex items-center">
+              <img src={SUNNYSIDE.icons.stopwatch} className="h-4 mr-1" />
+              <p className="text-xs truncate pb-0.5">
+                {`${secondsToString(
+                  (CHAPTER_CROP_WEEK.endDate.getTime() - now) / 1000,
+                  { length: "short" },
+                )} ${t("time.left")}`}
               </p>
             </div>
           )}
 
           {lastSalePrice?.gt(0) && (
             <p className="text-xxs truncate pb-0.5">
-              {`Last sale: ${formatNumber(lastSalePrice, {
-                decimalPlaces: 4,
-              })} FLOWER`}
+              {t("marketplace.lastSale", {
+                price: formatNumber(lastSalePrice, { decimalPlaces: 4 }),
+              })}
             </p>
           )}
         </div>

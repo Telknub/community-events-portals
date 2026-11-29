@@ -1,8 +1,15 @@
-import { FruitPatch, GameState } from "features/game/types/game";
-import { ResourceName } from "features/game/types/resources";
+import type { FruitPatch, GameState } from "features/game/types/game";
+import type { ResourceName } from "features/game/types/resources";
 import Decimal from "decimal.js-light";
 import { produce } from "immer";
-import { Coordinates } from "features/game/expansion/components/MapPlacement";
+import {
+  getFruitBoostWindows,
+  getTurbofruitMixWindows,
+  pauseWindowedTimer,
+} from "features/game/lib/boostWindows";
+import type { Coordinates } from "features/game/expansion/components/MapPlacement";
+import { PATCH_FRUIT_SEEDS } from "features/game/types/fruits";
+import { PATCH_FRUIT } from "features/game/types/fruits";
 
 export type PlaceFruitPatchAction = {
   type: "fruitPatch.placed";
@@ -47,15 +54,28 @@ export function placeFruitPatch({
         y: action.coordinates.y,
       };
       if (existingPatch.fruit && existingPatch.removedAt) {
-        // HarvestedAt will be greater than plantedAt if the fruit was harvested
-        if (existingPatch.fruit.harvestedAt > existingPatch.fruit.plantedAt) {
-          const existingProgress =
-            existingPatch.removedAt - existingPatch.fruit.harvestedAt;
-          existingPatch.fruit.harvestedAt = createdAt - existingProgress;
+        const fruit = existingPatch.fruit;
+        // HarvestedAt will be greater than plantedAt if the fruit was harvested;
+        // pause the active phase (windowed banking or legacy back-date) and write
+        // the resumed start back to that same phase field.
+        const isReplenishing = fruit.harvestedAt > fruit.plantedAt;
+        const newStart = pauseWindowedTimer({
+          timer: fruit,
+          startedAt: isReplenishing ? fruit.harvestedAt : fruit.plantedAt,
+          removedAt: existingPatch.removedAt,
+          createdAt,
+          rawBaseMs:
+            PATCH_FRUIT_SEEDS[PATCH_FRUIT[fruit.name].seed].plantSeconds * 1000,
+          windows: [
+            ...getFruitBoostWindows(game, createdAt),
+            ...getTurbofruitMixWindows(existingPatch.fertiliser),
+          ],
+          trackProgress: true,
+        });
+        if (isReplenishing) {
+          fruit.harvestedAt = newStart;
         } else {
-          const existingProgress =
-            existingPatch.removedAt - existingPatch.fruit.plantedAt;
-          existingPatch.fruit.plantedAt = createdAt - existingProgress;
+          fruit.plantedAt = newStart;
         }
       }
       delete existingPatch.removedAt;

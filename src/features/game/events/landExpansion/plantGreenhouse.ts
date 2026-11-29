@@ -1,31 +1,30 @@
-import { BoostName, GameState } from "features/game/types/game";
+import { assertBuildingNotDisabled } from "features/game/lib/weatherTornado";
+import type { BoostName, GameState } from "features/game/types/game";
 
 import {
   GREENHOUSE_CROPS,
-  GreenHouseCropName,
-  GreenHouseCropSeedName,
+  type GreenHouseCropName,
+  type GreenHouseCropSeedName,
 } from "features/game/types/crops";
 import {
   GREENHOUSE_FRUIT,
-  GreenHouseFruitName,
-  GreenHouseFruitSeedName,
+  type GreenHouseFruitName,
+  type GreenHouseFruitSeedName,
 } from "features/game/types/fruits";
 import Decimal from "decimal.js-light";
 
-import { GREENHOUSE_CROP_TIME_SECONDS } from "./harvestGreenHouse";
-import {
-  isTemporaryCollectibleActive,
-  isCollectibleBuilt,
-} from "features/game/lib/collectibleBuilt";
+import { GREENHOUSE_CROP_TIME_SECONDS } from "features/game/lib/greenhouseGrowTimes";
+import { isCollectibleBuilt } from "features/game/lib/collectibleBuilt";
 import { getCropTime } from "./plant";
-import { getFruitTime } from "./fruitPlanted";
-import { Resource } from "features/game/lib/getBudYieldBoosts";
+import { isWearableActive } from "features/game/lib/wearables";
+import type { Resource } from "features/game/lib/getBudYieldBoosts";
 import { produce } from "immer";
 import { updateBoostUsed } from "features/game/types/updateBoostUsed";
 import {
-  FarmActivityName,
+  type FarmActivityName,
   trackFarmActivity,
 } from "features/game/types/farmActivity";
+import { getSkillLevel, SKILL_RANKS } from "features/game/types/bumpkinSkills";
 
 export type PlantGreenhouseAction = {
   type: "greenhouse.planted";
@@ -84,20 +83,24 @@ type GetPlantedAtArgs = {
 
 function getPlantedAt({ crop, game, createdAt }: GetPlantedAtArgs): {
   plantedAt: number;
-  boostsUsed: BoostName[];
+  baseDurationMs: number;
+  boostsUsed: { name: BoostName; value: string }[];
 } {
-  if (!crop) return { plantedAt: 0, boostsUsed: [] };
-
-  const cropTime = GREENHOUSE_CROP_TIME_SECONDS[crop];
-
   const { seconds: boostedTime, boostsUsed } = getGreenhouseCropTime({
     crop,
     game,
   });
 
-  const offset = cropTime - boostedTime;
-
-  return { plantedAt: createdAt - offset * 1000, boostsUsed };
+  // Speed-rate model: keep the real plant time and store the grow duration
+  // with only permanent boosts folded in (getGreenhouseCropTime excludes the
+  // temporary ones); the temporary boosts — totems, Harvest Hourglass, Tortoise
+  // Shrine, Greenhouse Glow — apply live as speed windows over the grow instead
+  // (see getGreenhouseReadyAt).
+  return {
+    plantedAt: createdAt,
+    baseDurationMs: boostedTime * 1000,
+    boostsUsed,
+  };
 }
 
 export const getGreenhouseCropTime = ({
@@ -106,9 +109,17 @@ export const getGreenhouseCropTime = ({
 }: {
   crop: GreenHouseCropName | GreenHouseFruitName;
   game: GameState;
-}): { seconds: number; boostsUsed: BoostName[] } => {
+}): { seconds: number; boostsUsed: { name: BoostName; value: string }[] } => {
   let seconds = GREENHOUSE_CROP_TIME_SECONDS[crop];
-  const boostsUsed: BoostName[] = [];
+  const boostsUsed: { name: BoostName; value: string }[] = [];
+
+  // The temporary boosts — totems + Harvest Hourglass (also excluded inside
+  // getCropTime), Tortoise Shrine and Greenhouse Glow — are windowed speed
+  // boosts derived live over the grow (see
+  // getGreenhouseBoostWindows / getGreenhouseGlowWindows), so they're excluded
+  // from the baked time AND from boostsUsed here; only permanent boosts stay
+  // baked.
+
   if (isGreenhouseCrop(crop)) {
     const { multiplier: baseMultiplier, boostsUsed: cropBoostsUsed } =
       getCropTime({
@@ -117,44 +128,49 @@ export const getGreenhouseCropTime = ({
       });
     seconds *= baseMultiplier;
     boostsUsed.push(...cropBoostsUsed);
-  } else {
-    const { multiplier: baseMultiplier, boostsUsed: fruitBoostsUsed } =
-      getFruitTime({ game });
-    seconds *= baseMultiplier;
-    boostsUsed.push(...fruitBoostsUsed);
   }
 
   if (isCollectibleBuilt({ name: "Turbo Sprout", game })) {
     seconds *= 0.5;
-    boostsUsed.push("Turbo Sprout");
+    boostsUsed.push({ name: "Turbo Sprout", value: "x0.5" });
   }
 
-  if (isTemporaryCollectibleActive({ name: "Tortoise Shrine", game })) {
-    seconds *= 2 / 3; // -33% growth time
-    boostsUsed.push("Tortoise Shrine");
+  const { skills } = game.bumpkin;
+
+  const riceAndShineLevel = getSkillLevel(skills, "Rice and Shine");
+  if (riceAndShineLevel) {
+    const m = SKILL_RANKS["Rice and Shine"].ranks[riceAndShineLevel - 1];
+    seconds *= m;
+    boostsUsed.push({ name: "Rice and Shine", value: `x${m}` });
   }
 
-  if (game.bumpkin.skills["Rice and Shine"]) {
-    seconds *= 0.95;
-    boostsUsed.push("Rice and Shine");
+  // Olive Express: Olive growth-time reduction
+  const oliveExpressLevel = getSkillLevel(skills, "Olive Express");
+  if (crop === "Olive" && oliveExpressLevel) {
+    const m = SKILL_RANKS["Olive Express"].ranks[oliveExpressLevel - 1];
+    seconds *= m;
+    boostsUsed.push({ name: "Olive Express", value: `x${m}` });
   }
 
-  // Olive Express: 10% reduction
-  if (crop === "Olive" && game.bumpkin.skills["Olive Express"]) {
-    seconds *= 0.9;
-    boostsUsed.push("Olive Express");
+  // Rice Rocket: Rice growth-time reduction
+  const riceRocketLevel = getSkillLevel(skills, "Rice Rocket");
+  if (crop === "Rice" && riceRocketLevel) {
+    const m = SKILL_RANKS["Rice Rocket"].ranks[riceRocketLevel - 1];
+    seconds *= m;
+    boostsUsed.push({ name: "Rice Rocket", value: `x${m}` });
   }
 
-  // Rice Rocket: 10% reduction
-  if (crop === "Rice" && game.bumpkin.skills["Rice Rocket"]) {
-    seconds *= 0.9;
-    boostsUsed.push("Rice Rocket");
+  // Vine Velocity: Grape growth-time reduction
+  const vineVelocityLevel = getSkillLevel(skills, "Vine Velocity");
+  if (crop === "Grape" && vineVelocityLevel) {
+    const m = SKILL_RANKS["Vine Velocity"].ranks[vineVelocityLevel - 1];
+    seconds *= m;
+    boostsUsed.push({ name: "Vine Velocity", value: `x${m}` });
   }
 
-  // Vine Velocity: 10% reduction
-  if (crop === "Grape" && game.bumpkin.skills["Vine Velocity"]) {
-    seconds *= 0.9;
-    boostsUsed.push("Vine Velocity");
+  if (crop === "Grape" && isWearableActive({ name: "Antique Dress", game })) {
+    seconds *= 0.7;
+    boostsUsed.push({ name: "Antique Dress", value: "x0.7" });
   }
 
   return { seconds, boostsUsed };
@@ -166,18 +182,28 @@ export function getOilUsage({
 }: {
   seed: GreenhouseSeed;
   game: GameState;
-}): { usage: number; boostsUsed: BoostName[] } {
+}): { usage: number; boostsUsed: { name: BoostName; value: string }[] } {
   let usage = OIL_USAGE[seed];
-  const boostsUsed: BoostName[] = [];
+  const boostsUsed: { name: BoostName; value: string }[] = [];
+  const { skills } = game.bumpkin;
 
-  if (game.bumpkin.skills["Greasy Plants"]) {
-    usage *= 2;
-    boostsUsed.push("Greasy Plants");
+  const greasyPlantsLevel = getSkillLevel(skills, "Greasy Plants");
+  if (greasyPlantsLevel) {
+    const m = SKILL_RANKS["Greasy Plants"].oilMultiplier[greasyPlantsLevel - 1];
+    usage *= m;
+    boostsUsed.push({ name: "Greasy Plants", value: `x${m}` });
   }
 
-  if (game.bumpkin.skills["Slick Saver"]) {
-    usage -= 1;
-    boostsUsed.push("Slick Saver");
+  const slickSaverLevel = getSkillLevel(skills, "Slick Saver");
+  if (slickSaverLevel) {
+    const v = SKILL_RANKS["Slick Saver"].ranks[slickSaverLevel - 1];
+    usage -= v;
+    boostsUsed.push({ name: "Slick Saver", value: `-${v}` });
+  }
+
+  if (seed === "Rice Seed" && isWearableActive({ name: "Rice Shirt", game })) {
+    usage *= 0.5;
+    boostsUsed.push({ name: "Rice Shirt", value: "x0.5" });
   }
 
   return { usage, boostsUsed };
@@ -185,14 +211,14 @@ export function getOilUsage({
 
 function getGreenhouseSeedUsage({ game }: { game: GameState }): {
   seedCost: number;
-  boostsUsed: BoostName[];
+  boostsUsed: { name: BoostName; value: string }[];
 } {
   let seed = 1;
-  const boostsUsed: BoostName[] = [];
+  const boostsUsed: { name: BoostName; value: string }[] = [];
 
   if (game.bumpkin.skills["Seeded Bounty"]) {
     seed += 1;
-    boostsUsed.push("Seeded Bounty");
+    boostsUsed.push({ name: "Seeded Bounty", value: "+1" });
   }
 
   return { seedCost: seed, boostsUsed };
@@ -210,6 +236,8 @@ export function plantGreenhouse({
     ) {
       throw new Error("Greenhouse does not exist");
     }
+
+    assertBuildingNotDisabled({ game, name: "Greenhouse", now: createdAt });
 
     if (!game.bumpkin) {
       throw new Error("No Bumpkin");
@@ -247,16 +275,17 @@ export function plantGreenhouse({
     }
 
     const plantName = SEED_TO_PLANT[action.seed];
-    const { plantedAt, boostsUsed } = getPlantedAt({
+    const { plantedAt, baseDurationMs, boostsUsed } = getPlantedAt({
       createdAt,
       crop: plantName,
       game,
     });
-    // Plants
     game.greenhouse.pots[potId] = {
+      ...pot,
       plant: {
         name: plantName,
         plantedAt,
+        baseDurationMs,
       },
     };
 

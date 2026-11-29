@@ -8,10 +8,10 @@ import React, { useState } from "react";
 import { getCurrentChapter, CHAPTERS } from "features/game/types/chapters";
 import {
   MEGASTORE,
-  ChapterStoreCollectible,
-  ChapterStoreItem,
-  ChapterStoreTier,
-  ChapterStoreWearable,
+  type ChapterStoreCollectible,
+  type ChapterStoreItem,
+  type ChapterStoreTier,
+  type ChapterStoreWearable,
 } from "features/game/types/megastore";
 
 import { ItemsList } from "./chapter_store_components/ItemsList";
@@ -19,12 +19,12 @@ import { ItemDetail } from "./chapter_store_components/ItemDetail";
 import { ITEM_IDS } from "features/game/types/bumpkin";
 import { ITEM_DETAILS } from "features/game/types/images";
 import { getImageUrl } from "lib/utils/getImageURLS";
-import { BuffLabel } from "features/game/types";
+import type { BuffLabel } from "features/game/types";
 import { BUMPKIN_ITEM_BUFF_LABELS } from "features/game/types/bumpkinItemBuffs";
 import { COLLECTIBLE_BUFF_LABELS } from "features/game/types/collectibleItemBuffs";
 import { FACTION_SHOP_KEYS } from "features/game/types/factionShop";
 import { OPEN_SEA_WEARABLES } from "metadata/metadata";
-import { GameState } from "features/game/types/game";
+import type { GameState } from "features/game/types/game";
 import { useNow } from "lib/utils/hooks/useNow";
 
 // type guard for WearablesItem | CollectiblesItem
@@ -60,10 +60,7 @@ export const getItemBuffLabel = (
     return BUMPKIN_ITEM_BUFF_LABELS[item.wearable];
   }
 
-  return COLLECTIBLE_BUFF_LABELS[item.collectible]?.({
-    skills: state.bumpkin.skills,
-    collectibles: state.collectibles,
-  });
+  return COLLECTIBLE_BUFF_LABELS[item.collectible]?.(state);
 };
 export const getItemDescription = (item: ChapterStoreItem | null): string => {
   if (!item) return "";
@@ -110,11 +107,12 @@ export const ChapterStore: React.FC<{
     <>
       <ModalOverlay
         show={!!selectedItem}
+        panelClassName="w-full sm:w-11/12"
         onBackdropClick={() => setSelectedItem(null)}
       >
         <ItemDetail
           isVisible={!!selectedItem}
-          item={selectedItem}
+          item={selectedItem!}
           tier={selectedTier}
           image={getItemImage(selectedItem)}
           buff={getItemBuffLabel(selectedItem, state)}
@@ -127,9 +125,9 @@ export const ChapterStore: React.FC<{
         />
       </ModalOverlay>
 
-      <div className="flex justify-between px-2 flex-wrap pb-1">
+      <div className="flex justify-between flex-wrap pb-1">
         <Label type="default" className="mb-1">
-          {"Stella"}
+          {t("megaStore.title")}
         </Label>
         <Label icon={SUNNYSIDE.icons.stopwatch} type="danger" className="mb-1">
           {t("megaStore.timeRemaining", {
@@ -141,11 +139,11 @@ export const ChapterStore: React.FC<{
         </Label>
       </div>
       <div
-        className={classNames("flex flex-col p-2 pt-1", {
-          ["max-h-[400px] overflow-y-auto scrollable"]: !readonly,
+        className={classNames("flex flex-col p-1 pt-1", {
+          ["max-h-[500px] overflow-y-auto scrollable"]: !readonly,
         })}
       >
-        <span className="text-xs pb-1">
+        <span className="text-xs px-1 pb-3">
           {readonly ? t("megaStore.visit") : t("megaStore.msg1")}
         </span>
         <ItemsList
@@ -153,24 +151,30 @@ export const ChapterStore: React.FC<{
           items={basicAllItems}
           onItemClick={handleClickItem}
         />
-        <ItemsList
-          itemsLabel={"Rare Items"}
-          tier="rare"
-          items={rareAllItems}
-          onItemClick={handleClickItem}
-        />
-        <ItemsList
-          itemsLabel={"Epic Items"}
-          tier="epic"
-          items={epicAllItems}
-          onItemClick={handleClickItem}
-        />
-        <ItemsList
-          itemsLabel={"Mega Items"}
-          tier="mega"
-          items={megaItems}
-          onItemClick={handleClickItem}
-        />
+        {rareAllItems.length > 0 && (
+          <ItemsList
+            itemsLabel={"Rare Items"}
+            tier="rare"
+            items={rareAllItems}
+            onItemClick={handleClickItem}
+          />
+        )}
+        {epicAllItems.length > 0 && (
+          <ItemsList
+            itemsLabel={"Epic Items"}
+            tier="epic"
+            items={epicAllItems}
+            onItemClick={handleClickItem}
+          />
+        )}
+        {megaItems.length > 0 && (
+          <ItemsList
+            itemsLabel={"Mega Items"}
+            tier="mega"
+            items={megaItems}
+            onItemClick={handleClickItem}
+          />
+        )}
       </div>
     </>
   );

@@ -5,35 +5,44 @@ import { Box } from "components/ui/Box";
 import { Button } from "components/ui/Button";
 
 import { Context } from "features/game/GameProvider";
-import { getKeys } from "features/game/types/craftables";
+import { getKeys } from "lib/object";
 import { ITEM_DETAILS } from "features/game/types/images";
-import { Decimal } from "decimal.js-light";
+import type { Decimal } from "decimal.js-light";
 
-import { GARBAGE, GarbageName } from "features/game/types/garbage";
+import {
+  GARBAGE,
+  type GarbageName,
+  isLegacyWeatherItemGarbage,
+} from "features/game/types/garbage";
+import { hasFeatureAccess } from "lib/flags";
 import { SplitScreenView } from "components/ui/SplitScreenView";
 import { ShopSellDetails } from "components/ui/layouts/ShopSellDetails";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
-import { BumpkinItem, ITEM_IDS } from "features/game/types/bumpkin";
-import { InventoryItemName } from "features/game/types/game";
+import type { BumpkinItem } from "features/game/types/bumpkin";
+import type { InventoryItemName } from "features/game/types/game";
 import {
   isCollectible,
   getItemCount,
 } from "features/game/events/landExpansion/garbageSold";
+import { getWearableImage } from "features/game/lib/getWearableImage";
 
 export const GarbageSale: React.FC = () => {
-  const garbage = getKeys(GARBAGE).sort(
-    (a, b) => GARBAGE[a].sellPrice - GARBAGE[b].sellPrice,
-  );
-
-  const [selectedName, setSelectedName] = useState<GarbageName>(garbage[0]);
-
-  const selected = GARBAGE[selectedName];
   const { gameService } = useContext(Context);
   const [
     {
       context: { state },
     },
   ] = useActor(gameService);
+
+  // The Weather Shop items sell only once the Weather flag is on.
+  const hasWeather = hasFeatureAccess(state, "WEATHER");
+  const garbage = getKeys(GARBAGE)
+    .filter((name) => hasWeather || !isLegacyWeatherItemGarbage(name))
+    .sort((a, b) => GARBAGE[a].sellPrice - GARBAGE[b].sellPrice);
+
+  const [selectedName, setSelectedName] = useState<GarbageName>(garbage[0]);
+
+  const selected = GARBAGE[selectedName];
 
   // Undefined if zero
   const price = selected.sellPrice || undefined;
@@ -66,22 +75,21 @@ export const GarbageSale: React.FC = () => {
       }
       content={
         <>
-          {garbage.map((name: GarbageName) => (
-            <Box
-              isSelected={selectedName === name}
-              key={name}
-              onClick={() => setSelectedName(name)}
-              image={
-                !isCollectible(name)
-                  ? new URL(
-                      `/src/assets/wearables/${ITEM_IDS[name as BumpkinItem]}.webp`,
-                      import.meta.url,
-                    ).href
-                  : ITEM_DETAILS[name as InventoryItemName].image
-              }
-              count={getItemCount(name, state)}
-            />
-          ))}
+          {garbage.map((name: GarbageName) => {
+            const image = !isCollectible(name)
+              ? getWearableImage(name as BumpkinItem)
+              : ITEM_DETAILS[name as InventoryItemName].image;
+
+            return (
+              <Box
+                isSelected={selectedName === name}
+                key={name}
+                onClick={() => setSelectedName(name)}
+                image={image}
+                count={getItemCount(name, state)}
+              />
+            );
+          })}
         </>
       }
     />

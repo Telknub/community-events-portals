@@ -8,24 +8,24 @@ import { TimerDisplay } from "features/retreat/components/auctioneer/AuctionDeta
 import { useCountdown } from "lib/utils/hooks/useCountdown";
 import { Modal } from "components/ui/Modal";
 import { Button } from "components/ui/Button";
-import { useAccount, useWaitForTransactionReceipt } from "wagmi";
+import { useConnection, useWaitForTransactionReceipt } from "wagmi";
 import {
   DEADLINE_BUFFER_MS,
   DEADLINE_MS,
-  FlowerWithdrawnTransaction,
-  GameTransaction,
+  type FlowerWithdrawnTransaction,
+  type GameTransaction,
   loadActiveTxHash,
   ONCHAIN_TRANSACTIONS,
-  TransactionName,
+  type TransactionName,
 } from "features/game/types/transactions";
-import { GameWallet, WalletAction } from "features/wallet/Wallet";
+import { GameWallet, type WalletAction } from "features/wallet/Wallet";
 
 import walletIcon from "assets/icons/wallet.png";
 import lockIcon from "assets/icons/lock.png";
 
 import { Loading } from "features/auth/components";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
-import { MachineState } from "features/game/lib/gameMachine";
+import type { MachineState } from "features/game/lib/gameMachine";
 import { useSelector } from "@xstate/react";
 import { useNow } from "lib/utils/hooks/useNow";
 
@@ -83,7 +83,7 @@ const TransactionWidget: React.FC<{
   onOpen: () => void;
 }> = ({ transaction, onOpen }) => {
   const { gameService } = useContext(Context);
-  const { isConnected } = useAccount();
+  const { isConnected } = useConnection();
   const { t } = useAppTranslation();
   const now = useNow({ live: true });
 
@@ -208,7 +208,6 @@ const WALLET_ACTIONS: Record<TransactionName, WalletAction> = {
   "transaction.wearablesWithdrawn": "withdrawItems",
   "transaction.budWithdrawn": "withdrawItems",
   "transaction.petWithdrawn": "withdrawItems",
-  "transaction.progressSynced": "sync",
 };
 
 interface Props {
@@ -260,7 +259,6 @@ const EVENT_TO_NAME: Record<TransactionName, string> = {
   "transaction.budWithdrawn": "Withdraw bud",
   "transaction.petWithdrawn": "Withdraw pet",
   "transaction.itemsWithdrawn": "Withdraw items",
-  "transaction.progressSynced": "Store on chain",
   "transaction.wearablesWithdrawn": "Withdraw wearables",
   "transaction.flowerWithdrawn": "Withdraw flower",
 };

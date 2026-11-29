@@ -42,5 +42,14 @@ cache
 #ide Settings
 /.idea
 /.vscode
+# Cursor: keep shared agent rules; ignore local IDE/chat state
+/.cursor/*
+!/.cursor/rules/
+!/.cursor/rules/**
+
+# Claude Code: CLAUDE.md is shared (see CODEOWNERS); personal rules go in CLAUDE.local.md
+/CLAUDE.local.md
+/.claude/
 
 /*.json
+/docs/superpowers/
