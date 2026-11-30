@@ -13,8 +13,8 @@ import { SOKOBAN, levelOf } from "../../lib/PuzzleConfig";
 import { BOARD_SIZE, PuzzleFrame, PuzzleProps, useFinish } from "./PuzzleFrame";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { PuzzleControls } from "../hud/PuzzleControl";
-import snowman from "public/world/portal/images/SudokuSnowman.webp";
-import present from "public/world/portal/images/SudokuPresent.webp";
+import santaHead from "public/world/portal/images/santa_head_icon.webp";
+import present from "public/world/portal/images/gift-blue.webp";
 import tree from "public/world/portal/images/SudokuTree.webp";
 
 export const SokobanPuzzle: React.FC<PuzzleProps> = ({
@@ -123,7 +123,7 @@ export const SokobanPuzzle: React.FC<PuzzleProps> = ({
             >
               {i === state.player ? (
                 <img
-                  src={snowman}
+                  src={santaHead}
                   className="w-[28px] h-[28px] object-contain"
                 />
               ) : hasBox ? (

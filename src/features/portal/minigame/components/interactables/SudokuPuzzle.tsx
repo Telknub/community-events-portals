@@ -6,11 +6,11 @@ import {
   PORTAL_SOUNDS,
   PuzzleDifficulty,
 } from "../../Constants";
-import redRibbon from "public/world/portal/images/bow.webp";
-import ball from "public/world/portal/images/SudokuBall.webp";
-import present from "public/world/portal/images/SudokuPresent.webp";
-import snowman from "public/world/portal/images/SudokuSnowman.webp";
-import tree from "public/world/portal/images/SudokuTree.webp";
+import bell from "public/world/portal/images/bell_deco.webp";
+import sudoku_1 from "public/world/portal/images/sudoku_1.webp";
+import sudoku_2 from "public/world/portal/images/sudoku_2.webp";
+import sudoku_3 from "public/world/portal/images/sudoku_3.webp";
+import sudoku_4 from "public/world/portal/images/sudoku_4.webp";
 import green_border from "public/world/portal/images/border_green2.webp";
 import green_btn from "public/world/portal/images/roundbutton_green3.webp";
 import { StatusBar } from "../hud/StatusBar";
@@ -24,10 +24,10 @@ type PuzzleGrid = (ItemID | null)[][];
 const ITEM: ItemID[] = ["ball", "present", "snowman", "tree"];
 
 const ITEM_IMAGES: Record<ItemID, string> = {
-  ball,
-  present,
-  snowman,
-  tree,
+  ball: sudoku_1,
+  present: sudoku_2,
+  snowman: sudoku_3,
+  tree: sudoku_4,
 };
 
 // Helper: shuffle
@@ -223,8 +223,8 @@ export const SudokuPuzzle: React.FC<Props> = ({
   return (
     <>
       <div className="fixed flex-col top-0 left-0 w-full h-screen backdrop-blur-sm flex items-center justify-center">
-        <div className="relative w-full bottom-10 md:bottom-12 flex justify-center z-20">
-          <img className="absolute w-[6rem] md:w-[8rem] " src={redRibbon} />
+        <div className="relative w-full bottom-10 md:bottom-16 flex justify-center z-20">
+          <img className="absolute w-[6rem] md:w-[8rem]" src={bell} />
         </div>
         <div
           className="p-[.7rem] md:p-[1rem] rounded-t-[3rem]"
