@@ -1,7 +1,7 @@
 import React, { useState } from "react";
-import { PORTAL_SOUNDS } from "../../Constants";
+import { PORTAL_SOUNDS } from "../../constants";
 import {
-  Car,
+  type Car,
   UNBLOCK_N as N,
   generateUnblock,
   unblockReach,
@@ -10,7 +10,12 @@ import {
 } from "../../lib/PuzzleLogic";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { PUZZLE_COLORS, UNBLOCK, levelOf } from "../../lib/PuzzleConfig";
-import { BOARD_SIZE, PuzzleFrame, PuzzleProps, useFinish } from "./PuzzleFrame";
+import {
+  BOARD_SIZE,
+  PuzzleFrame,
+  type PuzzleProps,
+  useFinish,
+} from "./PuzzleFrame";
 import santaHead from "public/world/portal/images/sleigh.gif";
 
 export const UnblockPuzzle: React.FC<PuzzleProps> = ({
@@ -134,7 +139,7 @@ export const UnblockPuzzle: React.FC<PuzzleProps> = ({
         </div>
       </div>
       <span className="text-[18px] md:text-xs mr-auto">
-        {t(`holiday-puzzle-2026.moves`)} {moves}
+        {t("minigame.moves")} {moves}
       </span>
     </PuzzleFrame>
   );

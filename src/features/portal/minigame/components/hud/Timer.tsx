@@ -3,23 +3,26 @@ import { useSelector } from "@xstate/react";
 
 import { PortalContext } from "../../lib/PortalProvider";
 import { SUNNYSIDE } from "assets/sunnyside";
-import useUiRefresher from "lib/utils/hooks/useUiRefresher";
+import { useNow } from "lib/utils/hooks/useNow";
 import { Label } from "components/ui/Label";
-import { PortalMachineState } from "../../lib/Machine";
+import type { PortalMachineState } from "../../lib/Machine";
 import { secondsToString } from "lib/utils/time";
-import { GAME_SECONDS } from "../../Constants";
+import { GAME_SECONDS } from "../../constants";
 
 const _endAt = (state: PortalMachineState) => state.context.endAt;
+const _revivePausedAt = (state: PortalMachineState) =>
+  state.context.revivePausedAt;
 
 export const Timer: React.FC = () => {
-  useUiRefresher({ delay: 100 });
+  const now = useNow({ live: true, intervalMs: 100 });
 
   const { portalService } = useContext(PortalContext);
   const endAt = useSelector(portalService, _endAt);
+  const revivePausedAt = useSelector(portalService, _revivePausedAt);
 
   const secondsLeft = !endAt
     ? GAME_SECONDS
-    : Math.max(endAt - Date.now(), 0) / 1000;
+    : Math.max(endAt - (revivePausedAt ?? now), 0) / 1000;
 
   if (secondsLeft <= 0) {
     portalService.send("GAME_OVER");

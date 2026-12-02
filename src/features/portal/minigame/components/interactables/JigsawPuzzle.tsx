@@ -1,6 +1,12 @@
 import React, { useState, useEffect } from "react";
 import { StatusBar } from "../hud/StatusBar";
-import { JIGSAW_PUZZLE_DIFFICULTY, PORTAL_NAME, PORTAL_SOUNDS, PUZZLE_IMGS, PuzzleDifficulty, SNOW } from "../../Constants";
+import {
+  JIGSAW_PUZZLE_DIFFICULTY,
+  PORTAL_SOUNDS,
+  PUZZLE_IMGS,
+  SNOW,
+} from "../../constants";
+import type { PuzzleDifficulty } from "../../Types";
 import redRibbon from "public/world/portal/images/bow.webp";
 import { Button } from "components/ui/Button";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
@@ -23,9 +29,17 @@ interface Props {
   onReset: () => void;
 }
 
-type DragSource = { type: "board"; index: number } | { type: "pool"; index: number };
+type DragSource =
+  | { type: "board"; index: number }
+  | { type: "pool"; index: number };
 
-export const JigsawPuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty, seconds, onReset }) => {
+export const JigsawPuzzle: React.FC<Props> = ({
+  onClose,
+  onComplete,
+  difficulty,
+  seconds,
+  onReset,
+}) => {
   const { t } = useAppTranslation();
 
   // --- Constants and Types ---
@@ -101,7 +115,9 @@ export const JigsawPuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty,
       // Frame border (15px*2) + Padding (1rem*2) + Outer border (1.5rem*2) + Gap + Safety
       // Approx 120-140px reduction from window width
       const safeWidth = window.innerWidth - 140;
-      const calculatedTileSize = Math.floor(Math.min(safeWidth, MAX_TILE_SIZE * GRID_SIZE) / GRID_SIZE);
+      const calculatedTileSize = Math.floor(
+        Math.min(safeWidth, MAX_TILE_SIZE * GRID_SIZE) / GRID_SIZE,
+      );
       setTileSize(Math.max(calculatedTileSize, 20)); // Min 20px
     };
 
@@ -113,7 +129,10 @@ export const JigsawPuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty,
 
   // --- Drag and Drop Handlers (Mouse & Touch) ---
 
-  const [dragPosition, setDragPosition] = useState<{ x: number; y: number } | null>(null);
+  const [dragPosition, setDragPosition] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
 
   // Core logic separated from event
   const movePieceToBoard = (source: DragSource, targetIndex: number) => {
@@ -168,7 +187,10 @@ export const JigsawPuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty,
   };
 
   // --- Mouse Events ---
-  const handleDragStart = (e: React.DragEvent<HTMLDivElement>, source: DragSource) => {
+  const handleDragStart = (
+    e: React.DragEvent<HTMLDivElement>,
+    source: DragSource,
+  ) => {
     if (source.type === "board") {
       const tile = board[source.index];
       if (tile?.isFixed || isComplete) {
@@ -186,7 +208,10 @@ export const JigsawPuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty,
     e.dataTransfer.dropEffect = "move";
   };
 
-  const handleDropOnBoard = (e: React.DragEvent<HTMLDivElement>, targetIndex: number) => {
+  const handleDropOnBoard = (
+    e: React.DragEvent<HTMLDivElement>,
+    targetIndex: number,
+  ) => {
     e.preventDefault();
     if (!draggedItem) return;
     movePieceToBoard(draggedItem, targetIndex);
@@ -201,7 +226,10 @@ export const JigsawPuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty,
   };
 
   // --- Touch Events ---
-  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>, source: DragSource) => {
+  const handleTouchStart = (
+    e: React.TouchEvent<HTMLDivElement>,
+    source: DragSource,
+  ) => {
     if (isComplete) return;
     if (source.type === "board") {
       const tile = board[source.index];
@@ -226,12 +254,17 @@ export const JigsawPuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty,
 
     // Find drop target
     const touch = e.changedTouches[0];
-    const targetElement = document.elementFromPoint(touch.clientX, touch.clientY);
+    const targetElement = document.elementFromPoint(
+      touch.clientX,
+      touch.clientY,
+    );
 
     // Check if dropped on a board slot
     const slotElement = targetElement?.closest("[data-board-index]");
     if (slotElement) {
-      const index = parseInt(slotElement.getAttribute("data-board-index") || "-1");
+      const index = parseInt(
+        slotElement.getAttribute("data-board-index") || "-1",
+      );
       if (index !== -1) {
         movePieceToBoard(draggedItem, index);
       }
@@ -249,13 +282,15 @@ export const JigsawPuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty,
   };
 
   const checkWinCondition = (currentBoard: (Tile | null)[]) => {
-    const isWin = currentBoard.every((tile, index) => tile !== null && tile.id === index);
+    const isWin = currentBoard.every(
+      (tile, index) => tile !== null && tile.id === index,
+    );
     if (isWin) {
       setIsComplete(true);
       onComplete();
       SNOW();
       PORTAL_SOUNDS.win.play();
-    };
+    }
   };
 
   // --- Styles ---
@@ -287,7 +322,7 @@ export const JigsawPuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty,
             ...getBackgroundStyle(
               draggedItem.type === "board"
                 ? board[draggedItem.index]!.id
-                : pool[draggedItem.index].id
+                : pool[draggedItem.index].id,
             ),
             boxShadow: "0 5px 15px rgba(0,0,0,0.5)",
             borderRadius: "5px",
@@ -303,11 +338,17 @@ export const JigsawPuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty,
 
         <div className="flex flex-col items-center gap-5">
           <div className="border-[1rem] md:border-[1.5rem] border-[#a22633] bg-[#a22633] rounded-t-[3rem]">
-            <StatusBar seconds={seconds} difficulty={difficulty} onReset={onReset} />
-            <div className="md:p-[1rem] p-[.7rem]"
+            <StatusBar
+              seconds={seconds}
+              difficulty={difficulty}
+              onReset={onReset}
+            />
+            <div
+              className="md:p-[1rem] p-[.7rem]"
               style={{
                 position: "relative",
-                backgroundImage: "repeating-linear-gradient(45deg, #3e8948 0 15px, #ffffff 5px 25px, #a22633 10px 35px)",
+                backgroundImage:
+                  "repeating-linear-gradient(45deg, #3e8948 0 15px, #ffffff 5px 25px, #a22633 10px 35px)",
               }}
             >
               <ModalOverlay
@@ -369,8 +410,12 @@ export const JigsawPuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty,
                       {tile && (
                         <div
                           draggable={!tile.isFixed && !isComplete}
-                          onDragStart={(e) => handleDragStart(e, { type: "board", index })}
-                          onTouchStart={(e) => handleTouchStart(e, { type: "board", index })}
+                          onDragStart={(e) =>
+                            handleDragStart(e, { type: "board", index })
+                          }
+                          onTouchStart={(e) =>
+                            handleTouchStart(e, { type: "board", index })
+                          }
                           onTouchMove={handleTouchMove}
                           onTouchEnd={handleTouchEnd}
                           style={{
@@ -381,14 +426,22 @@ export const JigsawPuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty,
                             opacity: tile.isFixed ? 1 : 0.9,
                             filter: tile.isFixed ? "brightness(100%)" : "none",
                             // Hide the original element while touch dragging (optional, but ghost is there)
-                            visibility: (draggedItem?.type === "board" && draggedItem.index === index && dragPosition) ? "hidden" : "visible",
+                            visibility:
+                              draggedItem?.type === "board" &&
+                              draggedItem.index === index &&
+                              dragPosition
+                                ? "hidden"
+                                : "visible",
                           }}
                         >
                           {tile.isFixed && (
                             <div
                               style={{
-                                position: "absolute", top: 2, right: 2,
-                                width: 8, height: 8,
+                                position: "absolute",
+                                top: 2,
+                                right: 2,
+                                width: 8,
+                                height: 8,
                                 background: "#4CAF50",
                                 borderRadius: "50%",
                                 border: "1px solid white",
@@ -427,8 +480,12 @@ export const JigsawPuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty,
                     <div
                       key={`pool-${tile.id}`}
                       draggable={!isComplete}
-                      onDragStart={(e) => handleDragStart(e, { type: "pool", index })}
-                      onTouchStart={(e) => handleTouchStart(e, { type: "pool", index })}
+                      onDragStart={(e) =>
+                        handleDragStart(e, { type: "pool", index })
+                      }
+                      onTouchStart={(e) =>
+                        handleTouchStart(e, { type: "pool", index })
+                      }
                       onTouchMove={handleTouchMove}
                       onTouchEnd={handleTouchEnd}
                       style={{
@@ -439,12 +496,19 @@ export const JigsawPuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty,
                         cursor: "grab",
                         boxShadow: "0 2px 5px rgba(0,0,0,0.2)",
                         borderRadius: "5px",
-                        visibility: (draggedItem?.type === "pool" && draggedItem.index === index && dragPosition) ? "hidden" : "visible",
+                        visibility:
+                          draggedItem?.type === "pool" &&
+                          draggedItem.index === index &&
+                          dragPosition
+                            ? "hidden"
+                            : "visible",
                       }}
                     />
                   ))}
                 </div>
-                <Button onClick={() => setIsImageOpen(true)}>{t(`${PORTAL_NAME}.jigsaw.view.image`)}</Button>
+                <Button onClick={() => setIsImageOpen(true)}>
+                  {t("minigame.jigsaw.view.image")}
+                </Button>
               </div>
             </div>
           </div>

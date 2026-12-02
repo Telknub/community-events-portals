@@ -7,14 +7,9 @@ import { PIXEL_SCALE } from "features/game/lib/constants";
 import { useSound } from "lib/utils/hooks/useSound";
 import { OuterPanel } from "components/ui/Panel";
 import { isTouchDevice } from "features/world/lib/device";
-import { PORTAL_NAME } from "../../Constants";
 
 import moveControls1 from "public/world/base/move_controls_1.png";
 import moveControls2 from "public/world/base/move_controls_2.png";
-import spaceKey from "public/world/base/space_key.png";
-import qKey from "public/world/base/q_key.png";
-import eKey from "public/world/base/e_key.png";
-import vKey from "public/world/base/v_key.png";
 import joystick from "public/world/base/joystick.png";
 // import useToolButton from "public/world/use_tool_button.webp";
 // import changeToolButton from "public/world/change_tool_button.webp";
@@ -54,9 +49,7 @@ export const Controls: React.FC<Props> = ({ onBack }) => {
               }}
             />
           </div>
-          <div className="grow mb-3 text-lg">
-            {t(`${PORTAL_NAME}.controls`)}
-          </div>
+          <div className="grow mb-3 text-lg">{t("minigame.controls")}</div>
           <div className="flex-none">
             <div
               style={{
@@ -72,7 +65,7 @@ export const Controls: React.FC<Props> = ({ onBack }) => {
       <div className="flex flex-col gap-1 overflow-y-auto scrollable pr-1">
         <div className="w-full flex flex-row gap-1 mb-3">
           <OuterPanel className="w-full flex flex-col items-center gap-2">
-            <Label type="default">{t(`${PORTAL_NAME}.controls.move`)}</Label>
+            <Label type="default">{t("minigame.controls.move")}</Label>
             <div className="h-100 flex-1 flex flex-col items-center justify-center">
               {isTouchDevice() ? (
                 <img src={joystick} className="h-20 my-3" />
@@ -85,7 +78,7 @@ export const Controls: React.FC<Props> = ({ onBack }) => {
             </div>
           </OuterPanel>
           {/* <OuterPanel className="w-full flex flex-col items-center">
-            <Label type="default">{t(`${PORTAL_NAME}.controls.useTool`)}</Label>
+            <Label type="default">{t("minigame.controls.useTool")}</Label>
             <div className="h-100 flex-1 flex flex-col items-center justify-center">
               {isTouchDevice() ? (
                 <img src={useToolButton} className="h-10" />
@@ -98,7 +91,7 @@ export const Controls: React.FC<Props> = ({ onBack }) => {
               )}
             </div>
             <Label type="default">
-              {t(`${PORTAL_NAME}.controls.changeTool`)}
+              {t("minigame.controls.changeTool")}
             </Label>
             <div className="h-100 flex-1 flex flex-col items-center justify-center">
               {isTouchDevice() ? (

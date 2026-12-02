@@ -15,6 +15,7 @@ import classNames from "classnames";
 import { toOrdinalSuffix } from "features/retreat/components/auctioneer/AuctionLeaderboardTable";
 import { NPCIcon } from "features/island/bumpkin/components/NPC";
 import { Button } from "components/ui/Button";
+import { excludePlayers } from "./excludePlayers";
 
 export const PortalLeaderboard: React.FC<{
   name: MinigameName;
@@ -25,6 +26,7 @@ export const PortalLeaderboard: React.FC<{
   endDate?: Date;
   formatPoints?: (value: number) => string;
   isAccumulator?: boolean;
+  excludedFarmIds?: number[];
 }> = ({
   name,
   farmId,
@@ -34,6 +36,7 @@ export const PortalLeaderboard: React.FC<{
   endDate,
   formatPoints,
   isAccumulator,
+  excludedFarmIds = [],
 }) => {
   const [data, setData] = useState<CompetitionLeaderboardResponse>();
   const [now] = useState(() => Date.now());
@@ -67,9 +70,21 @@ export const PortalLeaderboard: React.FC<{
 
   if (!data) return <Loading />;
 
-  const { leaderboard, accumulators, miniboard, accumulatorMiniboard, player } =
-    data;
-  const items = (!!isAccumulator && accumulators?.slice(0, 10)) || leaderboard;
+  const [leaderboard, miniboard] = excludePlayers(
+    [data.leaderboard, data.miniboard],
+    excludedFarmIds,
+  );
+  const [accumulators, accumulatorMiniboard] = excludePlayers(
+    [data.accumulators, data.accumulatorMiniboard],
+    excludedFarmIds,
+  );
+  const player =
+    data.player && !excludedFarmIds.includes(data.player.id)
+      ? data.player
+      : undefined;
+  const items =
+    (!!isAccumulator && data.accumulators && accumulators.slice(0, 10)) ||
+    leaderboard;
   const title =
     !!isAccumulator && accumulators?.length
       ? t("competition.accumulator")
@@ -103,12 +118,10 @@ export const PortalLeaderboard: React.FC<{
         )}
       </div>
 
-      {onBack ? (
+      {onBack && (
         <Button className="mt-1" onClick={onBack}>
           {t("back")}
         </Button>
-      ) : (
-        ""
       )}
     </>
   );

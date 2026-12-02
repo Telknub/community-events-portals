@@ -49,7 +49,6 @@ export type Scenes = {
   giveaway_trivia: Room<PlazaRoomState> | undefined;
   giveaway_pop: Room<PlazaRoomState> | undefined;
   "holiday-puzzle-2026": Room<PlazaRoomState> | undefined;
-  holidays_island: Room<PlazaRoomState> | undefined;
 };
 
 export type SceneId = keyof Scenes;

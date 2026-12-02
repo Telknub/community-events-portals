@@ -1,7 +1,7 @@
 import { SQUARE_WIDTH } from "features/game/lib/constants";
-import { Scene } from "../Scene";
-import { SantaSleigh } from "./SantaSleigh";
-import { BumpkinContainer } from "../Core/BumpkinContainer";
+import type { Scene } from "../Scene";
+import type { SantaSleigh } from "./SantaSleigh";
+import type { BumpkinContainer } from "../Core/BumpkinContainer";
 
 interface Props {
   scene: Scene;

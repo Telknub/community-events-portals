@@ -4,9 +4,9 @@ import NinePatchPlugin from "phaser3-rex-plugins/plugins/ninepatch-plugin.js";
 import VirtualJoystickPlugin from "phaser3-rex-plugins/plugins/virtualjoystick-plugin.js";
 
 import {
-  SceneId,
+  type SceneId,
   mmoMachine,
-  MachineInterpreter as MMOMachineInterpreter,
+  type MachineInterpreter as MMOMachineInterpreter,
 } from "features/world/mmoMachine";
 import * as AuthProvider from "features/auth/lib/Provider";
 import { Context } from "features/game/GameProvider";
@@ -17,7 +17,7 @@ import { useActor, useInterpret } from "@xstate/react";
 import { Scene } from "./Scene";
 import { NPCModals } from "./components/npcs/NPCModals";
 import { InteractableModals } from "./components/interactables/InteractableModals";
-import { PORTAL_NAME } from "./Constants";
+import { PORTAL_NAME } from "./constants";
 
 export const Phaser: React.FC = () => {
   const { portalService } = useContext(PortalContext);
@@ -39,7 +39,6 @@ export const Phaser: React.FC = () => {
       sceneId: (name ?? "plaza") as SceneId,
       experience: gameState.context.state.bumpkin?.experience ?? 0,
       isCommunity: true,
-      moderation: gameState.context.moderation,
       username: gameState.context.state.username,
     },
   }) as unknown as MMOMachineInterpreter;

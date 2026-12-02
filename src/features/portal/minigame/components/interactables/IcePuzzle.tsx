@@ -1,14 +1,19 @@
 import React, { useEffect, useState } from "react";
 import { Button } from "components/ui/Button";
-import { PORTAL_SOUNDS } from "../../Constants";
+import { PORTAL_SOUNDS } from "../../constants";
 import {
   DIRS,
-  IcePuzzle as IceData,
+  type IcePuzzle as IceData,
   generateIce,
   iceSlide,
 } from "../../lib/PuzzleLogic";
 import { ICE, levelOf } from "../../lib/PuzzleConfig";
-import { BOARD_SIZE, PuzzleFrame, PuzzleProps, useFinish } from "./PuzzleFrame";
+import {
+  BOARD_SIZE,
+  PuzzleFrame,
+  type PuzzleProps,
+  useFinish,
+} from "./PuzzleFrame";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { isTouchDevice } from "features/world/lib/device";
 import snowman from "public/world/portal/images/SudokuSnowman.webp";
@@ -69,7 +74,7 @@ export const IcePuzzle: React.FC<PuzzleProps> = ({
         <div className="flex flex-col items-center justify-center gap-3">
           <PuzzleControls go={go} />
           <Button onClick={restart} className={isTouchDevice() ? "w-full" : ""}>
-            {t("holiday-puzzle-2026.restart")}
+            {t("minigame.restart")}
           </Button>
         </div>
       }

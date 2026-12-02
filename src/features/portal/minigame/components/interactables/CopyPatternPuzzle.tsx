@@ -1,9 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { Button } from "components/ui/Button";
-import { PORTAL_SOUNDS } from "../../Constants";
+import { PORTAL_SOUNDS } from "../../constants";
 import { range, shuffle } from "../../lib/PuzzleLogic";
 import { COPY_PATTERN, levelOf } from "../../lib/PuzzleConfig";
-import { BOARD_SIZE, PuzzleFrame, PuzzleProps, useFinish } from "./PuzzleFrame";
+import {
+  BOARD_SIZE,
+  PuzzleFrame,
+  type PuzzleProps,
+  useFinish,
+} from "./PuzzleFrame";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 
 export const CopyPatternPuzzle: React.FC<PuzzleProps> = ({
@@ -51,7 +56,7 @@ export const CopyPatternPuzzle: React.FC<PuzzleProps> = ({
           onClick={() => setCells(cells.map(() => false))}
           disabled={memorizing}
         >
-          {t("holiday-puzzle-2026.clear")}
+          {t("minigame.clear")}
         </Button>
       }
     >
@@ -76,8 +81,8 @@ export const CopyPatternPuzzle: React.FC<PuzzleProps> = ({
       </div>
       <span className="text-[18px] md:text-xs">
         {memorizing
-          ? t("holiday-puzzle-2026.copyPattern.rule1")
-          : t("holiday-puzzle-2026.copyPattern.rule2")}
+          ? t("minigame.copyPattern.rule1")
+          : t("minigame.copyPattern.rule2")}
       </span>
     </PuzzleFrame>
   );

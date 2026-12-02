@@ -1,8 +1,8 @@
 import { interactableModalManager } from "../components/interactables/InteractableModals";
-import { WALKING_SPEED } from "../Constants";
-import { BumpkinContainer } from "../Core/BumpkinContainer";
+import { WALKING_SPEED } from "../constants";
+import type { BumpkinContainer } from "../Core/BumpkinContainer";
 import { EventBus } from "../lib/EventBus";
-import { Scene } from "../Scene";
+import type { Scene } from "../Scene";
 
 interface Props {
   x: number;
@@ -68,24 +68,31 @@ export class PuzzlePoint extends Phaser.GameObjects.Container {
         this.player?.hurt();
         const lives = this.scene.portalService?.state.context.lives || 0;
         if (lives <= 0) {
-          this.scene.portalService?.send("GAME_OVER");
+          this.scene.portalService?.send("PLAYER_DIED");
         }
       }
     });
   }
 
   private openPuzzle() {
-    if (!this.openedPuzzle && this.scene.portalService?.state.matches("playing")) {
+    if (
+      !this.openedPuzzle &&
+      this.scene.portalService?.state.matches("playing") &&
+      !this.scene.portalService.state.context.pendingRevive
+    ) {
       this.scene.velocity = 0;
       this.openedPuzzle = true;
       this.puzzleType =
         this.scene.puzzleTypes[
-        Math.floor(Math.random() * this.scene.puzzleTypes.length)
+          Math.floor(Math.random() * this.scene.puzzleTypes.length)
         ];
       this.scene.puzzleTypes = this.scene.puzzleTypes.filter(
         (puzzle) => puzzle !== this.puzzleType,
       );
-      interactableModalManager.open("puzzle", { puzzleType: this.puzzleType, id: this.id });
+      interactableModalManager.open("puzzle", {
+        puzzleType: this.puzzleType,
+        id: this.id,
+      });
     }
   }
 }

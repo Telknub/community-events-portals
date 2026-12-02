@@ -3,11 +3,11 @@ import { Label } from "components/ui/Label";
 import { SUNNYSIDE } from "assets/sunnyside";
 import resetBtn from "public/world/portal/images/resetbutton_normal.webp";
 import { Button } from "components/ui/Button";
-import { PortalMachineState } from "../../lib/Machine";
+import type { PortalMachineState } from "../../lib/Machine";
 import { useSelector } from "@xstate/react";
 import { PortalContext } from "../../lib/PortalProvider";
 import { Difficulty } from "./Difficulty";
-import { PuzzleDifficulty } from "../../Constants";
+import type { PuzzleDifficulty } from "../../Types";
 import { Timer } from "./Timer";
 import { FreePlayContext } from "../../lib/FreePlayContext";
 import { ScoreLabel } from "./ScoreLabel";
@@ -52,10 +52,8 @@ export const StatusBar: React.FC<Props> = ({
               <span className="text-xs md:text-[2.5rem]">{`${mm}:${ss}`}</span>
             </Label>
             {/* TODO: i18n */}
-            <Button onClick={onReset}>{t("holiday-puzzle-2026.new")}</Button>
-            <Button onClick={freePlay.onMenu}>
-              {t("holiday-puzzle-2026.menu")}
-            </Button>
+            <Button onClick={onReset}>{t("minigame.new")}</Button>
+            <Button onClick={freePlay.onMenu}>{t("minigame.menu")}</Button>
           </div>
         </div>
       </div>

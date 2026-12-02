@@ -1,6 +1,6 @@
-import React from "react"
+import React from "react";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
-import { PORTAL_NAME, PuzzleDifficulty } from "../../Constants";
+import type { PuzzleDifficulty } from "../../Types";
 import { difficultyName } from "../../lib/PuzzleConfig";
 
 interface Props {
@@ -14,11 +14,12 @@ export const DifficultyMessage: React.FC<Props> = ({ onClose, data }) => {
 
   return (
     <div className="flex flex-col gap-3 text-white mb-[3rem] text-center px-2">
-      <span className="text-base">{t(`${PORTAL_NAME}.difficulty`)}</span>
+      <span className="text-base">{t("minigame.difficulty")}</span>
       <span className="text-[70px]">
-        {difficulty === "easy" || difficulty === "medium" ?
-          t(`${PORTAL_NAME}.difficulty.${difficulty}`) :
-          difficultyName(difficulty) // TODO: i18n keys for Hard / Expert / Master / Insane
+        {
+          difficulty === "easy" || difficulty === "medium"
+            ? t(`minigame.difficulty.${difficulty}`)
+            : difficultyName(difficulty) // TODO: i18n keys for Hard / Expert / Master / Insane
         }
       </span>
     </div>

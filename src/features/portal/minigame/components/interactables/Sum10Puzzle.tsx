@@ -1,11 +1,14 @@
 import React, { useRef, useState } from "react";
-import { PORTAL_SOUNDS } from "../../Constants";
-import { Sum10Puzzle as Sum10Data, generateSum10 } from "../../lib/PuzzleLogic";
+import { PORTAL_SOUNDS } from "../../constants";
+import {
+  type Sum10Puzzle as Sum10Data,
+  generateSum10,
+} from "../../lib/PuzzleLogic";
 import { SUM10, levelOf } from "../../lib/PuzzleConfig";
 import {
   BOARD_SIZE,
   PuzzleFrame,
-  PuzzleProps,
+  type PuzzleProps,
   useFinish,
   useForceUpdate,
   useGridPointer,

@@ -1,9 +1,14 @@
 import React, { useState } from "react";
 import { Button } from "components/ui/Button";
-import { PORTAL_SOUNDS } from "../../Constants";
+import { PORTAL_SOUNDS } from "../../constants";
 import { generateSequence } from "../../lib/PuzzleLogic";
 import { SEQUENCE, levelOf } from "../../lib/PuzzleConfig";
-import { BOARD_SIZE, PuzzleFrame, PuzzleProps, useFinish } from "./PuzzleFrame";
+import {
+  BOARD_SIZE,
+  PuzzleFrame,
+  type PuzzleProps,
+  useFinish,
+} from "./PuzzleFrame";
 
 export const SequencePuzzle: React.FC<PuzzleProps> = ({
   onComplete,

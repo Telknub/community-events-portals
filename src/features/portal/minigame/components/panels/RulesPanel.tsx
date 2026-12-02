@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { CloseButtonPanel } from "features/game/components/CloseablePanel";
 import { Mission } from "./Mission";
-import { PANEL_NPC_WEARABLES, PORTAL_NAME } from "../../Constants";
+import { PANEL_NPC_WEARABLES } from "../../constants";
 import { Guide } from "./Guide";
 import { Leaderboard } from "./Leaderboard";
 
@@ -33,7 +33,9 @@ export const RulesPanel: React.FC<Props> = ({
   onFreePlay,
 }) => {
   const { t } = useAppTranslation();
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState<"mission" | "guide" | "leaderboard">(
+    "mission",
+  );
 
   return (
     <CloseButtonPanel
@@ -43,21 +45,24 @@ export const RulesPanel: React.FC<Props> = ({
       setCurrentTab={setTab}
       tabs={[
         {
+          id: "mission",
           icon: misionIcon,
-          name: t(`${PORTAL_NAME}.mission`),
+          name: t("minigame.mission"),
         },
         {
+          id: "guide",
           icon: guideIcon,
           name: t("guide"),
         },
         {
+          id: "leaderboard",
           icon: leaderboardIcon,
           name: t("competition.leaderboard"),
         },
       ]}
     >
       <>
-        {tab === 0 && (
+        {tab === "mission" && (
           <Mission
             mode={mode}
             showScore={showScore}
@@ -70,8 +75,8 @@ export const RulesPanel: React.FC<Props> = ({
             onFreePlay={onFreePlay}
           />
         )}
-        {tab === 1 && <Guide />}
-        {tab === 2 && <Leaderboard />}
+        {tab === "guide" && <Guide />}
+        {tab === "leaderboard" && <Leaderboard />}
       </>
     </CloseButtonPanel>
   );

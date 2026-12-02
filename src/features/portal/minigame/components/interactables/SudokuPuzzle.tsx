@@ -1,11 +1,7 @@
 import React, { useState } from "react";
 import { SUNNYSIDE } from "assets/sunnyside";
-import {
-  SUDOKU_DIFFICULTY,
-  SNOW,
-  PORTAL_SOUNDS,
-  PuzzleDifficulty,
-} from "../../Constants";
+import { SUDOKU_DIFFICULTY, SNOW, PORTAL_SOUNDS } from "../../constants";
+import type { PuzzleDifficulty } from "../../Types";
 import redRibbon from "public/world/portal/images/bow.webp";
 import ball from "public/world/portal/images/SudokuBall.webp";
 import present from "public/world/portal/images/SudokuPresent.webp";

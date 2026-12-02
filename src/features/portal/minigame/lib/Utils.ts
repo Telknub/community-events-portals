@@ -1,13 +1,30 @@
-import { Minigame } from "features/game/types/game";
+import type { BumpkinItem } from "features/game/types/bumpkin";
+import type { Minigame, Wardrobe } from "features/game/types/game";
 import {
   UNLIMITED_ATTEMPTS_SFL,
+  UNLIMITED_ATTEMPTS_DISCOUNT_SFL,
+  UNLIMITED_ATTEMPTS_DISCOUNT,
   FREE_DAILY_ATTEMPTS,
+  EXTRA_FREE_ATTEMPTS_BY_DAY,
   RESTOCK_ATTEMPTS,
   BETA_TESTERS,
   INITIAL_DATE,
   ATTEMPTS_BETA_TESTERS,
-  Cell,
-} from "../Constants";
+  ATTEMPTS_PURCHASED_BY_MISTAKE,
+} from "../constants";
+
+export const hasUnlimitedAttemptsDiscount = (wardrobe?: Wardrobe) =>
+  UNLIMITED_ATTEMPTS_DISCOUNT.some(
+    (item: BumpkinItem) => (wardrobe?.[item] ?? 0) > 0,
+  );
+
+export const getUnlimitedAttemptsSfl = (wardrobe?: Wardrobe) =>
+  hasUnlimitedAttemptsDiscount(wardrobe)
+    ? UNLIMITED_ATTEMPTS_DISCOUNT_SFL
+    : UNLIMITED_ATTEMPTS_SFL;
+
+export const isUnlimitedAttemptsSfl = (sfl: number) =>
+  [UNLIMITED_ATTEMPTS_SFL, UNLIMITED_ATTEMPTS_DISCOUNT_SFL].includes(sfl);
 
 /**
  * Gets the number of attempts left for the minigame.
@@ -36,7 +53,8 @@ export const getAttemptsLeft = (minigame?: Minigame, farmId = 0) => {
 
   // Free daily attempts
   const freeTotalAttempts =
-    getDaysPassedSince(INITIAL_DATE) * FREE_DAILY_ATTEMPTS;
+    getDaysPassedSince(INITIAL_DATE) * FREE_DAILY_ATTEMPTS +
+    getExtraFreeAttempts(dateKey);
 
   // Total attempts
   let attemptsLeft = freeTotalAttempts - totalAttemptsUsed + restockAttempts;
@@ -46,8 +64,32 @@ export const getAttemptsLeft = (minigame?: Minigame, farmId = 0) => {
     attemptsLeft += ATTEMPTS_BETA_TESTERS;
   }
 
+  // Attempts purchased by mistake
+  const purchasedByMistake = ATTEMPTS_PURCHASED_BY_MISTAKE.find(
+    (item) => item.id === farmId,
+  );
+
+  if (purchasedByMistake) {
+    if (purchasedByMistake.attempts === "unlimited") {
+      return Infinity;
+    }
+    attemptsLeft += purchasedByMistake.attempts;
+  }
+
   return attemptsLeft;
 };
+
+/**
+ * Sums the extra free attempts of every configured day from INITIAL_DATE up to today.
+ * @param dateKey Today's UTC date in the format "YYYY-MM-DD".
+ * @returns The total extra free attempts unlocked so far.
+ */
+const getExtraFreeAttempts = (dateKey: string) =>
+  Object.entries(EXTRA_FREE_ATTEMPTS_BY_DAY).reduce(
+    (sum, [day, attempts]) =>
+      day >= INITIAL_DATE && day <= dateKey ? sum + attempts : sum,
+    0,
+  );
 
 /**
  * Checks if there are any recent purchases of unlimited attempts.
@@ -59,7 +101,7 @@ const hasRecentUnlimitedAttempts = (
 ): boolean => {
   return purchases.some((purchase) => {
     const isPurchaseWithinRange = isWithinRange(purchase.purchasedAt);
-    return isPurchaseWithinRange && purchase.sfl === UNLIMITED_ATTEMPTS_SFL;
+    return isPurchaseWithinRange && isUnlimitedAttemptsSfl(purchase.sfl);
   });
 };
 
@@ -160,24 +202,4 @@ export const onAnimationComplete = (
       }
     },
   );
-};
-
-export const getRepeatedLevels = (
-  name: string,
-  value: number | Record<string, Cell[][]>,
-  amount: number,
-  decrement = 0,
-  increment = 0,
-) => {
-  const levels: Record<string, number | Record<string, Cell[][]>> = {};
-
-  for (let i = 1; i <= amount; i++) {
-    levels[`${name} ${i}`] = value;
-    if (typeof value === "number") {
-      value -= decrement;
-      value += increment;
-    }
-  }
-
-  return levels;
 };

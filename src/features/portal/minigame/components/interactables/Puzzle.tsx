@@ -9,16 +9,15 @@ import {
   POWER_DISPLAY_POINT_ID,
   PUZZLE_TIMES,
   PUZZLE_TYPES,
-  PuzzleDifficulty,
-  PuzzleName,
-} from "../../Constants";
+} from "../../constants";
+import type { PuzzleDifficulty, PuzzleName } from "../../Types";
 import { useSound } from "lib/utils/hooks/useSound";
-import { PortalMachineState } from "../../lib/Machine";
+import type { PortalMachineState } from "../../lib/Machine";
 import { useSelector } from "@xstate/react";
 
 import { Travel } from "../hud/Travel";
 import { Settings } from "../hud/Settings";
-import { EventObject } from "xstate";
+import type { EventObject } from "xstate";
 
 interface Props {
   onClose: () => void;

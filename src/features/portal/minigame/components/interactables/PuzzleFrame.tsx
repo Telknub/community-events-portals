@@ -1,7 +1,8 @@
 import React, { useRef, useState } from "react";
 import { StatusBar } from "../hud/StatusBar";
 import redRibbon from "public/world/portal/images/bow.webp";
-import { PORTAL_SOUNDS, PuzzleDifficulty, SNOW } from "../../Constants";
+import { PORTAL_SOUNDS, SNOW } from "../../constants";
+import type { PuzzleDifficulty } from "../../Types";
 import { PUZZLE_TEXTS } from "../../lib/PuzzleConfig";
 
 /** Same contract as the original puzzles (Sudoku, Sliding, ...). */

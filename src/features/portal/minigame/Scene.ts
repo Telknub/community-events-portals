@@ -1,20 +1,19 @@
 import mapJson from "assets/map/christmas2026.json";
 import tilesetconfig from "assets/map/tileset_christmas26.json";
-import { SceneId } from "features/world/mmoMachine";
+import type { SceneId } from "features/world/mmoMachine";
 import { BaseScene } from "./Core/BaseScene";
-import { MachineInterpreter } from "./lib/Machine";
+import type { MachineInterpreter } from "./lib/Machine";
 import { isTouchDevice } from "features/world/lib/device";
 import {
   NEXT_DIFFICULTY_PUZZLE,
   PORTAL_NAME,
   PUZZLE_POINTS_CONFIG,
   PUZZLE_TYPES,
-  PuzzleDifficulty,
-  PuzzleName,
   WALKING_SPEED,
-} from "./Constants";
+} from "./constants";
+import type { PuzzleDifficulty, PuzzleName } from "./Types";
 import { EventBus } from "./lib/EventBus";
-import { NPCBumpkin } from "features/world/scenes/BaseScene";
+import type { NPCBumpkin } from "features/world/scenes/BaseScene";
 import { PuzzlePoint } from "./containers/PuzzlePoint";
 import { interactableModalManager } from "./components/interactables/InteractableModals";
 import { SQUARE_WIDTH } from "features/game/lib/constants";
@@ -57,6 +56,10 @@ export class Scene extends BaseScene {
 
   private get isGameReady() {
     return this.portalService?.state.matches("ready") === true;
+  }
+
+  private get isRevivePending() {
+    return this.portalService?.state.context.pendingRevive === true;
   }
 
   private get isGamePlaying() {
@@ -183,7 +186,7 @@ export class Scene extends BaseScene {
     if (this.isGamePlaying) {
       // The game has started
       this.loadBumpkinAnimations();
-      this.velocity = WALKING_SPEED;
+      this.velocity = this.isRevivePending ? 0 : WALKING_SPEED;
       this.santaSleighs.forEach((sleigh) => sleigh.start());
       this.presents.forEach((present) => present.start());
     } else if (this.isGameReady) {

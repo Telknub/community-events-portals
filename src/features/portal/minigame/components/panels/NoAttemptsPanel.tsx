@@ -6,14 +6,19 @@ import { Button } from "components/ui/Button";
 import { PortalContext } from "../../lib/PortalProvider";
 import { Label } from "components/ui/Label";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
-import { PortalMachineState } from "../../lib/Machine";
+import type { PortalMachineState } from "../../lib/Machine";
 import { CloseButtonPanel } from "features/game/components/CloseablePanel";
 import {
   PANEL_NPC_WEARABLES,
-  PORTAL_NAME,
   RESTOCK_ATTEMPTS,
+  UNLIMITED_ATTEMPTS_DISCOUNT,
+  UNLIMITED_ATTEMPTS_DISCOUNT_SFL,
   UNLIMITED_ATTEMPTS_SFL,
-} from "../../Constants";
+} from "../../constants";
+import {
+  getUnlimitedAttemptsSfl,
+  hasUnlimitedAttemptsDiscount,
+} from "../../lib/Utils";
 import { purchase } from "features/portal/lib/portalUtil";
 import { SUNNYSIDE } from "assets/sunnyside";
 import { setPrecision } from "lib/utils/formatNumber";
@@ -21,36 +26,45 @@ import flowerIcon from "assets/icons/flower_token.webp";
 import Decimal from "decimal.js-light";
 import { PIXEL_SCALE } from "features/game/lib/constants";
 
-const _sflBalance = (state: PortalMachineState) =>
-  state.context.state?.balance ?? new Decimal(0);
+const _purchaseState = (state: PortalMachineState) => ({
+  sflBalance: state.context.state?.balance ?? new Decimal(0),
+  wardrobe: state.context.state?.wardrobe,
+});
 
 export const NoAttemptsPanel: React.FC = () => {
   const { portalService } = useContext(PortalContext);
   const { t } = useAppTranslation();
 
-  const sflBalance = useSelector(portalService, _sflBalance);
+  const { sflBalance, wardrobe } = useSelector(portalService, _purchaseState);
+  const hasAuraDiscount = hasUnlimitedAttemptsDiscount(wardrobe);
+  const unlimitedAttemptsSfl = getUnlimitedAttemptsSfl(wardrobe);
 
   return (
     <CloseButtonPanel bumpkinParts={PANEL_NPC_WEARABLES}>
       <div className="p-2">
         <div className="flex gap-1 justify-between items-center mb-2">
           <Label icon={SUNNYSIDE.icons.lock} type="danger">
-            {t(`${PORTAL_NAME}.noAttemptsRemaining`)}
+            {t("minigame.noAttemptsRemaining")}
           </Label>
           <Label
             icon={flowerIcon}
             type={sflBalance.lt(RESTOCK_ATTEMPTS[0].sfl) ? "danger" : "default"}
           >
-            {t(`${PORTAL_NAME}.flowerRequired`)}
+            {t("minigame.flowerRequired")}
           </Label>
         </div>
 
-        <p className="text-sm mb-2">
-          {t(`${PORTAL_NAME}.youHaveRunOutOfAttempts`)}
-        </p>
-        <p className="text-sm mb-2">
-          {t(`${PORTAL_NAME}.wouldYouLikeToUnlock`)}
-        </p>
+        <p className="text-sm mb-2">{t("minigame.youHaveRunOutOfAttempts")}</p>
+        <p className="text-sm mb-2">{t("minigame.wouldYouLikeToUnlock")}</p>
+
+        {UNLIMITED_ATTEMPTS_DISCOUNT.length > 0 && (
+          <Label type="info" className="mb-2">
+            {t("minigame.unlimitedAttemptsDiscountHint", {
+              sfl: UNLIMITED_ATTEMPTS_DISCOUNT_SFL,
+              items: UNLIMITED_ATTEMPTS_DISCOUNT.join(", "),
+            })}
+          </Label>
+        )}
 
         <div className="flex items-center space-x-1 relative">
           <p className="balance-text">{setPrecision(sflBalance).toString()}</p>
@@ -78,28 +92,33 @@ export const NoAttemptsPanel: React.FC = () => {
               })
             }
           >
-            {t(`${PORTAL_NAME}.buyAttempts`, {
+            {t("minigame.buyAttempts", {
               attempts: option.attempts,
               sfl: option.sfl,
             })}
           </Button>
         ))}
-        {UNLIMITED_ATTEMPTS_SFL > 0 ? (
+        {UNLIMITED_ATTEMPTS_SFL > 0 && (
           <Button
-            disabled={sflBalance.lt(UNLIMITED_ATTEMPTS_SFL)}
+            disabled={sflBalance.lt(unlimitedAttemptsSfl)}
             onClick={() =>
               purchase({
-                sfl: UNLIMITED_ATTEMPTS_SFL,
+                sfl: unlimitedAttemptsSfl,
                 items: {},
               })
             }
           >
-            {t(`${PORTAL_NAME}.unlockAttempts`, {
-              sfl: UNLIMITED_ATTEMPTS_SFL,
-            })}
+            <span className="flex items-center justify-center gap-1">
+              {hasAuraDiscount && (
+                <span className="line-through opacity-70">
+                  {UNLIMITED_ATTEMPTS_SFL}
+                </span>
+              )}
+              <span>
+                {t("minigame.unlockAttempts", { sfl: unlimitedAttemptsSfl })}
+              </span>
+            </span>
           </Button>
-        ) : (
-          ""
         )}
       </div>
     </CloseButtonPanel>

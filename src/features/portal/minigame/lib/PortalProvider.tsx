@@ -1,7 +1,8 @@
 import React, { useEffect } from "react";
 import { useInterpret } from "@xstate/react";
-import { MachineInterpreter, portalMachine } from "./Machine";
-import { RESTOCK_ATTEMPTS, UNLIMITED_ATTEMPTS_SFL } from "../Constants";
+import { type MachineInterpreter, portalMachine } from "./Machine";
+import { RESTOCK_ATTEMPTS, REVIVE_FLOWER_COST } from "../constants";
+import { isUnlimitedAttemptsSfl } from "./Utils";
 
 interface PortalContext {
   portalService: MachineInterpreter;
@@ -26,13 +27,19 @@ export const PortalProvider: React.FC<React.PropsWithChildren> = ({
       const option = RESTOCK_ATTEMPTS.find(
         (option) => option.sfl === event.data.sfl,
       );
-      if (event.data.event === "purchased" && option) {
+      if (
+        event.data.event === "purchased" &&
+        REVIVE_FLOWER_COST > 0 &&
+        event.data.sfl === REVIVE_FLOWER_COST
+      ) {
+        portalService.send("PURCHASED_REVIVE", { sfl: event.data.sfl });
+      } else if (event.data.event === "purchased" && option) {
         portalService.send("PURCHASED_RESTOCK", { sfl: option.sfl });
       } else if (
         event.data.event === "purchased" &&
-        event.data.sfl === UNLIMITED_ATTEMPTS_SFL
+        isUnlimitedAttemptsSfl(event.data.sfl)
       ) {
-        portalService.send("PURCHASED_UNLIMITED");
+        portalService.send("PURCHASED_UNLIMITED", { sfl: event.data.sfl });
       }
     };
 

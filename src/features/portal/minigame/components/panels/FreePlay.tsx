@@ -3,7 +3,7 @@ import { Button } from "components/ui/Button";
 import { Label } from "components/ui/Label";
 import { Panel } from "components/ui/Panel";
 
-import { PuzzleDifficulty } from "../../Constants";
+import type { PuzzleDifficulty } from "../../Types";
 import { PortalContext } from "../../lib/PortalProvider";
 import { FreePlayContext } from "../../lib/FreePlayContext";
 import {
@@ -35,19 +35,23 @@ const ORIGINAL_TITLES: Record<string, string> = {
   pipe: "Pipes",
   nonogram: "Nonogram",
 };
-const titleOf = (name: string) => PUZZLE_TEXTS[name]?.title ?? ORIGINAL_TITLES[name] ?? name;
+const titleOf = (name: string) =>
+  PUZZLE_TEXTS[name]?.title ?? ORIGINAL_TITLES[name] ?? name;
 const fmt = (s: number) =>
-  `${Math.floor(s / 60).toString().padStart(2, "0")}:${(s % 60).toString().padStart(2, "0")}`;
-const doneKey = (puzzle: string, difficulty: string) => `${puzzle}:${difficulty}`;
+  `${Math.floor(s / 60)
+    .toString()
+    .padStart(2, "0")}:${(s % 60).toString().padStart(2, "0")}`;
+const doneKey = (puzzle: string, difficulty: string) =>
+  `${puzzle}:${difficulty}`;
 const nextLevelOf = (difficulty: string) =>
   LEVELS[(LEVELS.indexOf(difficulty) + 1) % LEVELS.length]; // after "hard 4" (Insane) -> easy
 
 /** Small red (not done) / green (done) marker on the top-right corner of its children. */
-const Marked: React.FC<{ done: boolean; className?: string; children: React.ReactNode }> = ({
-  done,
-  className,
-  children,
-}) => (
+const Marked: React.FC<{
+  done: boolean;
+  className?: string;
+  children: React.ReactNode;
+}> = ({ done, className, children }) => (
   <div className={`relative ${className ?? ""}`}>
     {children}
     <span
@@ -153,7 +157,10 @@ export const FreePlay: React.FC = () => {
               <div className="flex flex-row gap-3 items-stretch">
                 <div className="flex flex-col gap-1">
                   <Marked done={!!done[doneKey(selected, difficulty)]}>
-                    <Button className="text-xs py-0 whitespace-nowrap" onClick={newRound}>
+                    <Button
+                      className="text-xs py-0 whitespace-nowrap"
+                      onClick={newRound}
+                    >
                       Play again
                     </Button>
                   </Marked>
@@ -161,8 +168,14 @@ export const FreePlay: React.FC = () => {
                     Menu
                   </Button>
                 </div>
-                <Marked done={!!done[doneKey(selected, next)]} className="flex self-stretch">
-                  <Button className="h-full whitespace-nowrap" onClick={nextLevel}>
+                <Marked
+                  done={!!done[doneKey(selected, next)]}
+                  className="flex self-stretch"
+                >
+                  <Button
+                    className="h-full whitespace-nowrap"
+                    onClick={nextLevel}
+                  >
                     <div className="flex flex-col items-center leading-tight">
                       <span>Next level</span>
                       <span>{difficultyName(next)}</span>
@@ -180,7 +193,12 @@ export const FreePlay: React.FC = () => {
   return (
     <div
       className="flex items-center justify-center p-2"
-      style={{ position: "fixed", inset: 0, zIndex: 1100, background: "rgba(0,0,0,0.45)" }}
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 1100,
+        background: "rgba(0,0,0,0.45)",
+      }}
     >
       <div className="w-full max-w-md">
         <Panel>
@@ -190,9 +208,10 @@ export const FreePlay: React.FC = () => {
               <ScoreLabel />
             </div>
             <span className="text-xs">
-              Pick any puzzle. The first time you complete a puzzle at a difficulty you earn points
-              (Easy 1, Medium 2, Hard 3, Expert 4, Master 5, Insane 6). Green marker = completed,
-              red = not yet. Ending the game submits your score.
+              Pick any puzzle. The first time you complete a puzzle at a
+              difficulty you earn points (Easy 1, Medium 2, Hard 3, Expert 4,
+              Master 5, Insane 6). Green marker = completed, red = not yet.
+              Ending the game submits your score.
             </span>
 
             <span className="text-xs">Difficulty</span>
@@ -200,15 +219,23 @@ export const FreePlay: React.FC = () => {
               {LEVELS.map((l) => (
                 <div
                   key={l}
-                  style={{ outline: l === difficulty ? "2px solid #feae34" : "none", outlineOffset: 1 }}
+                  style={{
+                    outline: l === difficulty ? "2px solid #feae34" : "none",
+                    outlineOffset: 1,
+                  }}
                 >
-                  <Button onClick={() => setDifficulty(l)}>{difficultyName(l)}</Button>
+                  <Button onClick={() => setDifficulty(l)}>
+                    {difficultyName(l)}
+                  </Button>
                 </div>
               ))}
             </div>
 
             <span className="text-xs">Puzzle</span>
-            <div className="grid grid-cols-2 gap-2 overflow-y-auto p-1" style={{ maxHeight: "34vh" }}>
+            <div
+              className="grid grid-cols-2 gap-2 overflow-y-auto p-1"
+              style={{ maxHeight: "34vh" }}
+            >
               {Object.keys(PUZZLE_COMPONENTS).map((name) => (
                 <Marked key={name} done={!!done[doneKey(name, difficulty)]}>
                   <Button onClick={() => play(name)}>{titleOf(name)}</Button>
@@ -221,7 +248,9 @@ export const FreePlay: React.FC = () => {
                 <Button onClick={() => setConfirmEnd(true)}>End game</Button>
               ) : (
                 <>
-                  <span className="text-xs self-center">End the attempt and submit your score?</span>
+                  <span className="text-xs self-center">
+                    End the attempt and submit your score?
+                  </span>
                   <Button onClick={endGame}>Yes</Button>
                   <Button onClick={() => setConfirmEnd(false)}>No</Button>
                 </>

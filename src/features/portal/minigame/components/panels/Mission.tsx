@@ -8,14 +8,13 @@ import { Label } from "components/ui/Label";
 import { Attempts } from "./Attempts";
 import { getAttemptsLeft, isWithinRange } from "../../lib/Utils";
 import { goHome } from "features/portal/lib/portalUtil";
-import { PortalMachineState } from "../../lib/Machine";
-import { PORTAL_NAME } from "../../Constants";
+import type { PortalMachineState } from "../../lib/Machine";
+import { PORTAL_NAME } from "../../constants";
 import { decodeToken } from "features/auth/actions/login";
 import { getUrl } from "features/portal/actions/loadPortal";
 // import { hasFeatureAccess } from "lib/flags";
 // import { AchievementsList } from "./AchievementsList";
 
-import key from "public/world/base/key.png";
 import { OuterPanel } from "components/ui/Panel";
 import { Controls } from "./Controls";
 import { Prize } from "./Prize";
@@ -87,12 +86,12 @@ export const Mission: React.FC<Props> = ({
             </div>
 
             <div className="w-full mt-1 mb-3 flex flex-col gap-2">
-              <p>{t(`${PORTAL_NAME}.intro.description1`)}</p>
-              <p>{t(`${PORTAL_NAME}.intro.description2`)}</p>
+              <p>{t("minigame.intro.description1")}</p>
+              <p>{t("minigame.intro.description2")}</p>
             </div>
 
             <div className="w-full flex flex-col gap-1 mb-3">
-              {showScore ?
+              {showScore ? (
                 <>
                   <OuterPanel className="w-full flex flex-col items-center">
                     <Label type="info">{t("leaderboard.score")}</Label>
@@ -100,21 +99,20 @@ export const Mission: React.FC<Props> = ({
                   </OuterPanel>
                   <div className="flex gap-1">
                     <OuterPanel className="w-full flex flex-col items-center">
-                      <Label type="default">{t(`${PORTAL_NAME}.bestToday`)}</Label>
+                      <Label type="default">{t("minigame.bestToday")}</Label>
                       <div>{formattedBestToday()}</div>
                     </OuterPanel>
                     <OuterPanel className="w-full flex flex-col items-center">
-                      <Label type="default">
-                        {t(`${PORTAL_NAME}.bestAllTime`)}
-                      </Label>
+                      <Label type="default">{t("minigame.bestAllTime")}</Label>
                       <div>{formattedBestAllTime()}</div>
                     </OuterPanel>
                   </div>
-                </> :
+                </>
+              ) : (
                 <div className="w-full">
                   <Prize />
                 </div>
-              }
+              )}
             </div>
           </div>
 

@@ -1,16 +1,21 @@
 import React, { useEffect, useState } from "react";
 import { Button } from "components/ui/Button";
-import { PORTAL_SOUNDS } from "../../Constants";
+import { PORTAL_SOUNDS } from "../../constants";
 import {
   DIRS,
-  SokobanPuzzle as SokobanData,
-  SokobanState,
+  type SokobanPuzzle as SokobanData,
+  type SokobanState,
   generateSokoban,
   sokobanMove,
   sokobanSolved,
 } from "../../lib/PuzzleLogic";
 import { SOKOBAN, levelOf } from "../../lib/PuzzleConfig";
-import { BOARD_SIZE, PuzzleFrame, PuzzleProps, useFinish } from "./PuzzleFrame";
+import {
+  BOARD_SIZE,
+  PuzzleFrame,
+  type PuzzleProps,
+  useFinish,
+} from "./PuzzleFrame";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { PuzzleControls } from "../hud/PuzzleControl";
 import snowman from "public/world/portal/images/SudokuSnowman.webp";
@@ -82,11 +87,9 @@ export const SokobanPuzzle: React.FC<PuzzleProps> = ({
             <PuzzleControls go={go} />
             <div className="flex flex-row gap-3">
               <Button onClick={undo} disabled={!history.length}>
-                {t("holiday-puzzle-2026.undo")}
+                {t("minigame.undo")}
               </Button>
-              <Button onClick={restart}>
-                {t("holiday-puzzle-2026.restart")}
-              </Button>
+              <Button onClick={restart}>{t("minigame.restart")}</Button>
             </div>
           </div>
         </>

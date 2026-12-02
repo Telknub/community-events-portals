@@ -2,8 +2,11 @@ import React, { useContext } from "react";
 
 import { useSelector } from "@xstate/react";
 import { PortalContext } from "../../lib/PortalProvider";
-import { PortalMachineState } from "../../lib/Machine";
-import { AVAILABLE_ACHIEVEMENTS, AchievementsName } from "../../Achievements";
+import type { PortalMachineState } from "../../lib/Machine";
+import {
+  AVAILABLE_ACHIEVEMENTS,
+  type AchievementsName,
+} from "../../Achievements";
 import { SquareIcon } from "components/ui/SquareIcon";
 import { InnerPanel, OuterPanel } from "components/ui/Panel";
 import { SUNNYSIDE } from "assets/sunnyside";
@@ -11,7 +14,7 @@ import { PIXEL_SCALE } from "features/game/lib/constants";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { Label } from "components/ui/Label";
 import { useSound } from "lib/utils/hooks/useSound";
-import { PORTAL_NAME } from "../../Constants";
+import { PORTAL_NAME } from "../../constants";
 
 const _achievements = (state: PortalMachineState) =>
   (state.context.state?.minigames.games[PORTAL_NAME] as any)?.achievements ??
@@ -128,7 +131,7 @@ export const AchievementsList: React.FC<Props> = ({ onBack }) => {
                       </div>
                     </div>
                     <Label type="success" className="text-xs">
-                      {t(`${PORTAL_NAME}.achievementUnlockedAt`, {
+                      {t("minigame.achievementUnlockedAt", {
                         time: new Date(unlockedAt).toLocaleString(),
                       })}
                     </Label>

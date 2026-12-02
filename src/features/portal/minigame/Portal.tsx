@@ -8,14 +8,14 @@ import { Button } from "components/ui/Button";
 import { PortalContext } from "./lib/PortalProvider";
 import { Label } from "components/ui/Label";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
-import { PortalMachineState } from "./lib/Machine";
+import type { PortalMachineState } from "./lib/Machine";
 import { Loading } from "features/auth/components";
 import { CONFIG } from "lib/config";
 import { authorisePortal, claimPrize } from "../lib/portalUtil";
 import { RulesPanel } from "./components/panels/RulesPanel";
 import { FreePlay } from "./components/panels/FreePlay";
 import { NoAttemptsPanel } from "./components/panels/NoAttemptsPanel";
-import { PORTAL_NAME } from "./Constants";
+import { RevivePanel } from "./components/panels/RevivePanel";
 import { Hud } from "./components/hud/Hud";
 import { Phaser } from "./Phaser";
 
@@ -124,7 +124,7 @@ export const Portal: React.FC = () => {
             showExitButton={true}
             confirmButtonText={t("start")}
             onConfirm={() => portalService.send("CONTINUE")}
-            trainingButtonText={t(`${PORTAL_NAME}.start.training`)}
+            trainingButtonText={t("minigame.start.training")}
             onTraining={() => portalService.send("CONTINUE_TRAINING")}
             freePlayButtonText={"Free play" /* TODO: i18n */}
             onFreePlay={() => portalService.send("CONTINUE_FREE_PLAY")}
@@ -170,6 +170,8 @@ export const Portal: React.FC = () => {
           />
         </Modal>
       )}
+
+      <RevivePanel />
 
       {sflBalance && (
         <>

@@ -1,0 +1,72 @@
+import type { Minigame, Wardrobe } from "features/game/types/game";
+
+jest.mock("../constants", () => ({
+  ATTEMPTS_BETA_TESTERS: 0,
+  ATTEMPTS_PURCHASED_BY_MISTAKE: [],
+  BETA_TESTERS: [],
+  EXTRA_FREE_ATTEMPTS_BY_DAY: {
+    "2025-12-31": 5,
+    "2026-01-02": 2,
+    "2026-01-04": 3,
+  },
+  FREE_DAILY_ATTEMPTS: 1,
+  INITIAL_DATE: "2026-01-01",
+  RESTOCK_ATTEMPTS: [],
+  UNLIMITED_ATTEMPTS_DISCOUNT_SFL: 150,
+  UNLIMITED_ATTEMPTS_DISCOUNT: ["Sky Tearer Wings", "Bat Aura"],
+  UNLIMITED_ATTEMPTS_SFL: 200,
+}));
+
+/* eslint-disable @typescript-eslint/no-require-imports */
+const {
+  getAttemptsLeft,
+  getUnlimitedAttemptsSfl,
+  hasUnlimitedAttemptsDiscount,
+} = require("./Utils");
+/* eslint-enable @typescript-eslint/no-require-imports */
+
+describe("portal minigame attempts utils", () => {
+  it("discounts unlimited attempts when the player owns an eligible aura", () => {
+    const wardrobe: Wardrobe = {
+      "Bat Aura": 1,
+    };
+
+    expect(hasUnlimitedAttemptsDiscount(wardrobe)).toBe(true);
+    expect(getUnlimitedAttemptsSfl(wardrobe)).toBe(150);
+  });
+
+  it("uses the full unlimited attempts price without an eligible aura", () => {
+    expect(hasUnlimitedAttemptsDiscount({})).toBe(false);
+    expect(getUnlimitedAttemptsSfl({})).toBe(200);
+  });
+
+  it("treats discounted unlimited attempts purchases as unlimited attempts", () => {
+    const minigame: Minigame = {
+      highscore: 0,
+      history: {},
+      purchases: [
+        {
+          purchasedAt: Date.now(),
+          sfl: 150,
+          items: {},
+        },
+      ],
+    };
+
+    expect(getAttemptsLeft(minigame)).toBe(Infinity);
+  });
+
+  it("adds extra free attempts only for configured days within the event", () => {
+    jest.useFakeTimers().setSystemTime(new Date("2026-01-03T12:00:00Z"));
+
+    const minigame: Minigame = {
+      highscore: 0,
+      history: {},
+      purchases: [],
+    };
+
+    expect(getAttemptsLeft(minigame)).toBe(3 + 2);
+
+    jest.useRealTimers();
+  });
+});

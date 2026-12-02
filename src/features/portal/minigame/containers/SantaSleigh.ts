@@ -1,5 +1,5 @@
 import { SQUARE_WIDTH } from "features/game/lib/constants";
-import { Scene } from "../Scene";
+import type { Scene } from "../Scene";
 
 interface Props {
   x: number;

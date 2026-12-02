@@ -10,7 +10,8 @@ import SPANISH_TERMS from "./es.json";
 import GERMAN_TERMS from "./de.json";
 import JAPANESE_TERMS from "./ja.json";
 import VIETNAMESE_TERMS from "./vi.json";
-import type { TranslationKeys } from "./types";
+import MINIGAME_TERMS from "features/portal/minigame/i18n/dictionaryMinigame.json";
+import { MINIGAME_TRANSLATION_NAMESPACE, type TranslationKeys } from "./types";
 
 import britishFlag from "assets/sfts/flags/british_flag.webp";
 import usaFlag from "assets/sfts/flags/usa_flag.webp";
@@ -42,6 +43,21 @@ export type LanguageCode =
   | "it";
 
 export type TranslationResource = Partial<Record<TranslationKeys, string>>;
+
+// Minigame terms (src/features/portal/minigame/i18n/dictionaryMinigame.json)
+// use project-agnostic keys; they are concatenated with the main dictionary
+// under the fixed "minigame." namespace so they never collide with game keys.
+// Only English source text exists, other languages fall back to "en".
+const withMinigameTerms = (terms: TranslationResource): TranslationResource => {
+  const translation: TranslationResource = { ...terms };
+
+  Object.entries(MINIGAME_TERMS).forEach(([key, value]) => {
+    translation[`${MINIGAME_TRANSLATION_NAMESPACE}.${key}` as TranslationKeys] =
+      value;
+  });
+
+  return translation;
+};
 
 interface LanguageDetails {
   languageName: string;
@@ -115,7 +131,7 @@ export const LANGUAGE_DETAILS: Record<LanguageCode, LanguageDetails> = {
 export const resources: Partial<
   Record<LanguageCode, { translation: TranslationResource }>
 > = {
-  en: { translation: ENGLISH_TERMS },
+  en: { translation: withMinigameTerms(ENGLISH_TERMS) },
   de: { translation: GERMAN_TERMS },
   es: { translation: SPANISH_TERMS },
   fr: { translation: FRENCH_TERMS },

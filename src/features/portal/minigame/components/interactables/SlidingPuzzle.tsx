@@ -1,14 +1,9 @@
 import React, { useEffect, useState } from "react";
-import {
-  PORTAL_NAME,
-  PUZZLE_IMGS,
-  PuzzleDifficulty,
-  SLIDING_PUZZLE_DIFFICULTY,
-  SNOW,
-} from "../../Constants";
+import { PUZZLE_IMGS, SLIDING_PUZZLE_DIFFICULTY, SNOW } from "../../constants";
+import type { PuzzleDifficulty } from "../../Types";
 import { StatusBar } from "../hud/StatusBar";
 import redRibbon from "public/world/portal/images/bow.webp";
-import { PORTAL_SOUNDS } from "../../Constants";
+import { PORTAL_SOUNDS } from "../../constants";
 import { ModalOverlay } from "components/ui/ModalOverlay";
 import { InnerPanel } from "components/ui/Panel";
 import { PIXEL_SCALE } from "features/game/lib/constants";
@@ -217,7 +212,7 @@ export const SlidingPuzzle: React.FC<Props> = ({
               </div>
               <div className="p-2">
                 <Button onClick={() => setIsImageOpen(true)}>
-                  {t(`${PORTAL_NAME}.jigsaw.view.image`)}
+                  {t("minigame.jigsaw.view.image")}
                 </Button>
               </div>
             </div>

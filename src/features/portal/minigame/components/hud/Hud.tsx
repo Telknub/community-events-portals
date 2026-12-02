@@ -3,14 +3,13 @@ import { useSelector } from "@xstate/react";
 import { PortalContext } from "../../lib/PortalProvider";
 import { PIXEL_SCALE } from "features/game/lib/constants";
 import { HudContainer } from "components/ui/HudContainer";
-import { PortalMachineState } from "../../lib/Machine";
+import type { PortalMachineState } from "../../lib/Machine";
 import { Score } from "./Score";
 import { Settings } from "./Settings";
 import { Travel } from "./Travel";
 import { Target } from "./Target";
-import { Lives } from "./Lives";
 import { Difficulty } from "./Difficulty";
-import { PuzzleDifficulty } from "../../Constants";
+import type { PuzzleDifficulty } from "../../Types";
 import { Timer } from "./Timer";
 
 const _isJoystickActive = (state: PortalMachineState) =>
@@ -26,7 +25,10 @@ export const Hud: React.FC = () => {
   const isJoystickActive = useSelector(portalService, _isJoystickActive);
   // const achievements = useSelector(portalService, _achievements);
   const isPlaying = useSelector(portalService, _isPlaying);
-  const difficulty = useSelector(portalService, _difficulty) as PuzzleDifficulty;
+  const difficulty = useSelector(
+    portalService,
+    _difficulty,
+  ) as PuzzleDifficulty;
 
   // achievement toast provider
   // const { showAchievementToasts } = useAchievementToast();

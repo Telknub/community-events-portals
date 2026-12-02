@@ -1,11 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  Cell,
   SNOW,
   PORTAL_SOUNDS,
-  PuzzleDifficulty,
   NONOGRAM_PUZZLE_DIFFICULTY,
-} from "../../Constants";
+} from "../../constants";
+import type { Cell, PuzzleDifficulty } from "../../Types";
 import { StatusBar } from "../hud/StatusBar";
 import redRibbon from "public/world/portal/images/bow.webp";
 

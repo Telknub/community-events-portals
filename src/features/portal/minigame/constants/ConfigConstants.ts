@@ -1,0 +1,60 @@
+import type { BumpkinItem, Equipped } from "features/game/types/bumpkin";
+import { NPC_WEARABLES } from "lib/npcs";
+
+// Game config
+export const GAME_SECONDS = 300;
+export const GAME_LIVES = 5;
+
+// Player
+export const WALKING_SPEED = 60;
+
+// Attempts
+export const INITIAL_DATE = "2025-12-23"; // YYYY-MM-DD
+export const INITIAL_DATE_LEADERBOARD = "2025-12-24"; // YYYY-MM-DD
+export const FINAL_DATE_LEADERBOARD = "2026-01-05"; // YYYY-MM-DD
+export const ATTEMPTS_BETA_TESTERS = 100;
+export const UNLIMITED_ATTEMPTS_SFL = 150; // If this value is less than 0, the option disappears
+// Price paid by players holding a wearable from UNLIMITED_ATTEMPTS_DISCOUNT.
+// Equal to UNLIMITED_ATTEMPTS_SFL (no discount) until the wearables are defined.
+export const UNLIMITED_ATTEMPTS_DISCOUNT_SFL = UNLIMITED_ATTEMPTS_SFL;
+export const UNLIMITED_ATTEMPTS_DISCOUNT: BumpkinItem[] = [];
+export const FREE_DAILY_ATTEMPTS = 1;
+// Extra free attempts granted on top of FREE_DAILY_ATTEMPTS for a specific day
+export const EXTRA_FREE_ATTEMPTS_BY_DAY: Record<string, number> = {
+  // "2026-12-25": 2, // YYYY-MM-DD: extra attempts
+};
+export const RESTOCK_ATTEMPTS = [
+  { attempts: 1, sfl: 3 },
+  { attempts: 3, sfl: 7 },
+  { attempts: 7, sfl: 14 },
+  { attempts: 20, sfl: 30 },
+];
+
+// Revive (paid retry after losing every life). Disabled while the cost is 0
+export const REVIVE_FLOWER_COST = 0;
+export const REVIVE_MAX_PER_RUN = 3;
+export const REVIVE_SCORE_MULTIPLIER = 0.85;
+
+// Beta testers
+// export const BETA_TESTERS: number[] = [
+//   29, 9609, 49035, 155026, 1181, 151471, 49035, 86, 79871, 2299, 21303, 206876,
+//   9239, 36214, 55626, 3249, 128122,
+// ];
+export const BETA_TESTERS: number[] = [];
+
+// Manual attempt compensations, e.g. purchases made by mistake
+export const ATTEMPTS_PURCHASED_BY_MISTAKE: {
+  id: number;
+  attempts: number | "unlimited";
+}[] = [
+  // { id: {FarmId}, attempts: 1 },
+  // { id: {FarmId}, attempts: "unlimited" },
+];
+
+// Banned players are hidden from the leaderboard
+export const BANNED_FARM_IDS: number[] = [
+  // 12345, // FarmId
+];
+
+// Panel
+export const PANEL_NPC_WEARABLES: Equipped = NPC_WEARABLES["elf"];

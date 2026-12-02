@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { StatusBar } from "../hud/StatusBar";
-import { PIPE_PUZZLE_DIFFICULTY, PORTAL_SOUNDS, PuzzleDifficulty, SNOW } from "../../Constants";
+import { PIPE_PUZZLE_DIFFICULTY, PORTAL_SOUNDS, SNOW } from "../../constants";
+import type { PuzzleDifficulty } from "../../Types";
 import redRibbon from "public/world/portal/images/bow.webp";
 
 // --- Constants & Types ---
@@ -52,10 +53,10 @@ const getConnections = (type: PipeType, rotation: number): boolean[] => {
 
   // Rotate 'rotation' times (clockwise)
   // 1 rotation: North(0) -> East(1), East(1) -> South(2), ...
-  // new[i] = old[(i - rotation + 4) % 4] 
-  // Wait, if I rotate 90 deg clockwise (1): 
+  // new[i] = old[(i - rotation + 4) % 4]
+  // Wait, if I rotate 90 deg clockwise (1):
   // North connection moves to East.
-  // So connected[1] = base[0]. 
+  // So connected[1] = base[0].
   // Generally: connected[(d + rotation) % 4] = base[d]
 
   const connected = [false, false, false, false];
@@ -68,14 +69,21 @@ const getConnections = (type: PipeType, rotation: number): boolean[] => {
   return connected;
 };
 
-export const PipePuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty = "easy", seconds, onReset }) => {
+export const PipePuzzle: React.FC<Props> = ({
+  onClose,
+  onComplete,
+  difficulty = "easy",
+  seconds,
+  onReset,
+}) => {
   const [grid, setGrid] = useState<PipeTile[][]>([]);
-  const [gridSize, setGridSize] = useState<number>(PIPE_PUZZLE_DIFFICULTY[difficulty]);
+  const [gridSize, setGridSize] = useState<number>(
+    PIPE_PUZZLE_DIFFICULTY[difficulty],
+  );
   const [isComplete, setIsComplete] = useState<boolean>(false);
 
   const MAX_CELL_SIZE = 60;
   const [cellSize, setCellSize] = useState<number>(MAX_CELL_SIZE);
-
 
   // Initialize Game
   const initGame = useCallback(() => {
@@ -92,7 +100,7 @@ export const PipePuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty = 
         rotation: 0,
         isFixed: false,
         isFilled: false,
-      }))
+      })),
     );
 
     // 2. Generate Guide Path (DFS)
@@ -120,7 +128,10 @@ export const PipePuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty = 
         const nr = r + dr;
         const nc = c + dc;
         if (
-          nr >= 0 && nr < size && nc >= 0 && nc < size &&
+          nr >= 0 &&
+          nr < size &&
+          nc >= 0 &&
+          nc < size &&
           !visited.has(`${nr},${nc}`)
         ) {
           if (buildPath(nr, nc)) return true;
@@ -149,7 +160,10 @@ export const PipePuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty = 
 
       // Determine entry and exit relative to current
       // Directions: 0:N, 1:E, 2:S, 3:W
-      const getDir = (from: { r: number, c: number }, to: { r: number, c: number }) => {
+      const getDir = (
+        from: { r: number; c: number },
+        to: { r: number; c: number },
+      ) => {
         if (to.r < from.r) return 0; // North
         if (to.c > from.c) return 1; // East
         if (to.r > from.r) return 2; // South
@@ -177,10 +191,13 @@ export const PipePuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty = 
         tile.rotation = needed[0] ? 0 : 1; // 0=NS, 1=EW
       } else {
         tile.type = "corner";
-        if (needed[0] && needed[1]) tile.rotation = 0;      // N(0)+E(1)
-        else if (needed[1] && needed[2]) tile.rotation = 1; // E(1)+S(2) 
-        else if (needed[2] && needed[3]) tile.rotation = 2; // S(2)+W(3)
-        else tile.rotation = 3;                             // W(3)+N(0)
+        if (needed[0] && needed[1])
+          tile.rotation = 0; // N(0)+E(1)
+        else if (needed[1] && needed[2])
+          tile.rotation = 1; // E(1)+S(2)
+        else if (needed[2] && needed[3])
+          tile.rotation = 2; // S(2)+W(3)
+        else tile.rotation = 3; // W(3)+N(0)
       }
 
       // Mark Start and End
@@ -197,7 +214,7 @@ export const PipePuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty = 
     for (let r = 0; r < size; r++) {
       for (let c = 0; c < size; c++) {
         const tile = newGrid[r][c];
-        const isPath = path.some(p => p.r === r && p.c === c);
+        const isPath = path.some((p) => p.r === r && p.c === c);
 
         if (!isPath) {
           tile.type = Math.random() > 0.5 ? "straight" : "corner";
@@ -205,7 +222,7 @@ export const PipePuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty = 
         } else if (!tile.isFixed) {
           // Scramble Path Pipes
           // Ensure we don't accidentally solve it immediately
-          let rnd = Math.floor(Math.random() * 4);
+          const rnd = Math.floor(Math.random() * 4);
           tile.rotation = (tile.rotation + rnd) % 4;
         }
       }
@@ -217,10 +234,15 @@ export const PipePuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty = 
   }, [difficulty]);
 
   // Check Flow (BFS) - Returns updated grid and success flag
-  const checkFlow = (currentGrid: PipeTile[][], size: number): { grid: PipeTile[][], success: boolean } => {
-    const nextGrid = currentGrid.map(row => row.map(tile => ({ ...tile, isFilled: false })));
+  const checkFlow = (
+    currentGrid: PipeTile[][],
+    size: number,
+  ): { grid: PipeTile[][]; success: boolean } => {
+    const nextGrid = currentGrid.map((row) =>
+      row.map((tile) => ({ ...tile, isFilled: false })),
+    );
 
-    const queue: { r: number, c: number }[] = [];
+    const queue: { r: number; c: number }[] = [];
     const visited = new Set<string>();
 
     const startTile = nextGrid[0][0];
@@ -243,8 +265,8 @@ export const PipePuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty = 
       // Check Neighbors
       const dirs = [
         { dr: -1, dc: 0, idx: 0, opp: 2 }, // North (neighbor is Up, requires South connection)
-        { dr: 0, dc: 1, idx: 1, opp: 3 },  // East
-        { dr: 1, dc: 0, idx: 2, opp: 0 },  // South
+        { dr: 0, dc: 1, idx: 1, opp: 3 }, // East
+        { dr: 1, dc: 0, idx: 2, opp: 0 }, // South
         { dr: 0, dc: -1, idx: 3, opp: 1 }, // West
       ];
 
@@ -256,7 +278,10 @@ export const PipePuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty = 
           if (nr >= 0 && nr < size && nc >= 0 && nc < size) {
             const neighbor = nextGrid[nr][nc];
             if (!visited.has(`${nr},${nc}`)) {
-              const neighConns = getConnections(neighbor.type, neighbor.rotation);
+              const neighConns = getConnections(
+                neighbor.type,
+                neighbor.rotation,
+              );
               if (neighConns[opp]) {
                 neighbor.isFilled = true;
                 visited.add(`${nr},${nc}`);
@@ -286,9 +311,12 @@ export const PipePuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty = 
     const handleResize = () => {
       // Calculate available width
       // Container padding (20px*2) + Safety margin
-      const padding = difficulty === "easy" || difficulty === "medium" ? 200 : 60;
+      const padding =
+        difficulty === "easy" || difficulty === "medium" ? 200 : 60;
       const safeWidth = window.innerWidth - padding;
-      const calculatedCellSize = Math.floor(Math.min(safeWidth / gridSize, MAX_CELL_SIZE));
+      const calculatedCellSize = Math.floor(
+        Math.min(safeWidth / gridSize, MAX_CELL_SIZE),
+      );
       setCellSize(Math.max(calculatedCellSize, 20)); // Min 20px
     };
 
@@ -342,7 +370,11 @@ export const PipePuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty = 
                 "repeating-linear-gradient(45deg, #3e8948 0 15px, #ffffff 5px 25px, #a22633 10px 35px)",
             }}
           >
-            <StatusBar seconds={seconds} difficulty={difficulty} onReset={onReset} />
+            <StatusBar
+              seconds={seconds}
+              difficulty={difficulty}
+              onReset={onReset}
+            />
             <div
               style={{
                 width: "fit-content",
@@ -351,9 +383,18 @@ export const PipePuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty = 
                 flexDirection: "column",
                 alignItems: "center",
                 padding: "20px",
-                paddingRight: difficulty === "easy" || difficulty === "medium" ? "70px" : "20px",
-                paddingLeft: difficulty === "easy" || difficulty === "medium" ? "70px" : "20px",
-                paddingTop: difficulty === "easy" || difficulty === "medium" ? "40px" : "20px",
+                paddingRight:
+                  difficulty === "easy" || difficulty === "medium"
+                    ? "70px"
+                    : "20px",
+                paddingLeft:
+                  difficulty === "easy" || difficulty === "medium"
+                    ? "70px"
+                    : "20px",
+                paddingTop:
+                  difficulty === "easy" || difficulty === "medium"
+                    ? "40px"
+                    : "20px",
                 background: "#87cfee",
                 fontFamily: "Arial, sans-serif",
               }}
@@ -384,7 +425,9 @@ export const PipePuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty = 
                     >
                       {/* Dirt Path Image */}
                       <img
-                        src={tile.type === "straight" ? DIRT_PATH : DIRT_PATH_CURVE}
+                        src={
+                          tile.type === "straight" ? DIRT_PATH : DIRT_PATH_CURVE
+                        }
                         alt="path"
                         style={{
                           width: "100%",
@@ -435,23 +478,40 @@ export const PipePuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty = 
                       )}
                       {/* Fixed Pin */}
                       {tile.isFixed && !tile.isStart && !tile.isEnd && (
-                        <div style={{
-                          position: "absolute", top: 4, left: 4,
-                          width: 8, height: 8,
-                          background: "#95a5a6", borderRadius: "50%",
-                          opacity: 0.8,
-                          zIndex: 2,
-                          pointerEvents: "none",
-                        }} />
+                        <div
+                          style={{
+                            position: "absolute",
+                            top: 4,
+                            left: 4,
+                            width: 8,
+                            height: 8,
+                            background: "#95a5a6",
+                            borderRadius: "50%",
+                            opacity: 0.8,
+                            zIndex: 2,
+                            pointerEvents: "none",
+                          }}
+                        />
                       )}
                     </div>
-                  ))
+                  )),
                 )}
               </div>
 
               {/* Legend */}
-              <div style={{ marginTop: "10px", display: "flex", gap: "10px", color: "#34577c", fontSize: "30px", fontFamily: "Basic" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
+              <div
+                style={{
+                  marginTop: "10px",
+                  display: "flex",
+                  gap: "10px",
+                  color: "#34577c",
+                  fontSize: "30px",
+                  fontFamily: "Basic",
+                }}
+              >
+                <div
+                  style={{ display: "flex", alignItems: "center", gap: "5px" }}
+                >
                   <img
                     src={START_SLEDGE}
                     alt="Start"
@@ -463,7 +523,9 @@ export const PipePuzzle: React.FC<Props> = ({ onClose, onComplete, difficulty = 
                   />
                   Start
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: "5px" }}>
+                <div
+                  style={{ display: "flex", alignItems: "center", gap: "5px" }}
+                >
                   <img
                     src={END_LIGHTHOUSE}
                     alt="End"

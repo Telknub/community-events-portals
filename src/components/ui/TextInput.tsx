@@ -16,6 +16,9 @@ type Props = {
   placeholder?: string;
   maxLength?: number;
   autoFocus?: boolean;
+  type?: React.HTMLInputTypeAttribute;
+  min?: string;
+  max?: string;
   /** Called when Enter is pressed in the field. */
   onEnter?: () => void;
 };
@@ -30,6 +33,9 @@ export const TextInput: React.FC<Props> = ({
   maxLength,
   autoFocus,
   onEnter,
+  type = "text",
+  min,
+  max,
 }) => {
   const { t } = useAppTranslation();
 
@@ -58,9 +64,11 @@ export const TextInput: React.FC<Props> = ({
           borderWidth: `10px 10px 10px 10px`,
           borderImageSlice: isFocused ? "4 fill" : "4 4 4 4 fill",
         }}
-        type="text"
+        type={type}
         placeholder={placeholder ?? t("searchHere")}
         value={value}
+        min={min}
+        max={max}
         maxLength={maxLength}
         autoFocus={autoFocus}
         onChange={(e: ChangeEvent<HTMLInputElement>) => {

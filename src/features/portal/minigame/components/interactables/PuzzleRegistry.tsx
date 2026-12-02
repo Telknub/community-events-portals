@@ -1,5 +1,5 @@
-import React from "react";
-import { PuzzleProps } from "./PuzzleFrame";
+import type React from "react";
+import type { PuzzleProps } from "./PuzzleFrame";
 
 // Original puzzles
 import { SudokuPuzzle } from "./SudokuPuzzle";
