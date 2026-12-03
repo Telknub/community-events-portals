@@ -85,11 +85,17 @@ export function startAttempt() {
 /**
  * Submits a minigame score
  */
-export function submitScore({ score }: { score: number }) {
+export function submitScore({
+  score,
+  ranked,
+}: {
+  score: number;
+  ranked: boolean;
+}) {
   if (!isInIframe) {
     alert(`Sunflower Land running in test mode - score submitted`);
   } else {
-    window.parent.postMessage({ event: "scoreSubmitted", score }, "*");
+    window.parent.postMessage({ event: "scoreSubmitted", score, ranked }, "*");
   }
 }
 

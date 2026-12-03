@@ -175,7 +175,7 @@ const gameOverActions = assign({
   },
   state: (context: Context) => {
     if (context.isTraining) return context.state;
-    submitScore({ score: context.score });
+    submitScore({ score: context.score, ranked: !context.isFreePlay });
     return submitMinigameScore({
       state: context.state as GameState,
       action: {
@@ -496,7 +496,10 @@ export const portalMachine = createMachine<Context, PortalEvent, PortalState>({
             },
             state: (context: Context) => {
               if (context.isTraining) return context.state;
-              submitScore({ score: context.score });
+              submitScore({
+                score: context.score,
+                ranked: !context.isFreePlay,
+              });
               return submitMinigameScore({
                 state: context.state as GameState,
                 action: {
@@ -588,7 +591,7 @@ export const portalMachine = createMachine<Context, PortalEvent, PortalState>({
           actions: assign({
             lastScore: (context: Context) => context.score,
             state: (context: Context) => {
-              submitScore({ score: context.score });
+              submitScore({ score: context.score, ranked: false });
               return submitMinigameScore({
                 state: context.state as GameState,
                 action: {
@@ -605,7 +608,7 @@ export const portalMachine = createMachine<Context, PortalEvent, PortalState>({
           actions: assign({
             lastScore: (context: Context) => context.score,
             state: (context: Context) => {
-              submitScore({ score: context.score });
+              submitScore({ score: context.score, ranked: false });
               return submitMinigameScore({
                 state: context.state as GameState,
                 action: {

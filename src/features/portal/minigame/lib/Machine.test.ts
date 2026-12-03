@@ -167,6 +167,45 @@ describe("portalMachine revive", () => {
     service.stop();
   });
 
+  it("submits the score as ranked when the run ends in the map mode", () => {
+    const service = startPlaying();
+    service.send("GAIN_POINTS", { points: 3 });
+
+    service.send("GAME_OVER");
+
+    expect(submitScore).toHaveBeenCalledWith({ score: 3, ranked: true });
+
+    service.stop();
+  });
+
+  it("submits the score as ranked when the map run is ended early", () => {
+    const service = startPlaying();
+    service.send("GAIN_POINTS", { points: 2 });
+
+    service.send("END_GAME_EARLY");
+
+    expect(submitScore).toHaveBeenCalledWith({ score: 2, ranked: true });
+
+    service.stop();
+  });
+
+  it("submits the score as not ranked in free play", () => {
+    const service = interpret(
+      portalMachine.withContext({
+        ...portalMachine.initialState.context,
+        attemptsLeft: 1,
+        isFreePlay: true,
+      }),
+    ).start("freePlay");
+    service.send("GAIN_POINTS", { points: 4 });
+
+    service.send("END_GAME_EARLY");
+
+    expect(submitScore).toHaveBeenCalledWith({ score: 4, ranked: false });
+
+    service.stop();
+  });
+
   it("never offers a revive in training mode", () => {
     const service = startPlaying({ isTraining: true });
 

@@ -122,11 +122,11 @@ export const Portal: React.FC = () => {
             mode={"introduction"}
             showScore={false}
             showExitButton={true}
-            confirmButtonText={t("start")}
+            confirmButtonText={t("minigame.start.ranked")}
             onConfirm={() => portalService.send("CONTINUE")}
             trainingButtonText={t("minigame.start.training")}
             onTraining={() => portalService.send("CONTINUE_TRAINING")}
-            freePlayButtonText={"Free play" /* TODO: i18n */}
+            freePlayButtonText={t("minigame.normalMode")}
             onFreePlay={() => portalService.send("CONTINUE_FREE_PLAY")}
           />
         </Modal>

@@ -119,29 +119,45 @@ export const Mission: React.FC<Props> = ({
           {trainingButtonText ? (
             <div className="flex flex-col gap-1 mt-1">
               <div className="flex gap-1">
-                <Button
-                  className="whitespace-nowrap capitalize"
-                  onClick={onTraining}
-                >
-                  {trainingButtonText}
-                </Button>
+                {freePlayButtonText && (
+                  <div className="relative w-full">
+                    <Button
+                      className="whitespace-nowrap capitalize"
+                      onClick={onFreePlay}
+                    >
+                      {freePlayButtonText}
+                    </Button>
+                    <Label
+                      type="info"
+                      className="absolute -top-2 -right-1 z-10"
+                    >
+                      {t("minigame.new")}
+                    </Label>
+                  </div>
+                )}
                 {confirmButtonText && (
-                  <Button
-                    className="whitespace-nowrap capitalize"
-                    onClick={onConfirm}
-                  >
-                    {confirmButtonText}
-                  </Button>
+                  <div className="relative w-full">
+                    <Button
+                      className="whitespace-nowrap capitalize"
+                      onClick={onConfirm}
+                    >
+                      {confirmButtonText}
+                    </Button>
+                    <Label
+                      type="info"
+                      className="absolute -top-2 -right-1 z-10"
+                    >
+                      {t("minigame.new")}
+                    </Label>
+                  </div>
                 )}
               </div>
-              {freePlayButtonText && (
-                <Button
-                  className="whitespace-nowrap capitalize"
-                  onClick={onFreePlay}
-                >
-                  {freePlayButtonText}
-                </Button>
-              )}
+              <Button
+                className="whitespace-nowrap capitalize"
+                onClick={onTraining}
+              >
+                {trainingButtonText}
+              </Button>
               {showExitButton && (
                 <Button
                   className="whitespace-nowrap capitalize"
