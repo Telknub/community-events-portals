@@ -12,6 +12,9 @@ import {
   type PuzzleProps,
   useFinish,
 } from "./PuzzleFrame";
+import star from "public/world/portal/images/star.webp";
+import starShine from "public/world/portal/images/star_shine.webp";
+import santaHead from "public/world/portal/images/santa_head_icon.webp"
 
 export const LaserPuzzle: React.FC<PuzzleProps> = ({
   onComplete,
@@ -103,19 +106,24 @@ export const LaserPuzzle: React.FC<PuzzleProps> = ({
             pointerEvents: "none",
           }}
         />
-        <polygon
-          points={`-0.55,${puzzle.row + 0.2} -0.1,${puzzle.row + 0.5} -0.55,${puzzle.row + 0.8}`}
-          fill="#e43b44"
-        />
-        <text
-          x={tx}
-          y={ty + 0.22}
-          fontSize={0.7}
-          textAnchor="middle"
+        <image
+          href={santaHead}
+          x={-0.55}
+          y={puzzle.row + 0.2}
+          width={0.45}
+          height={0.6}
+          preserveAspectRatio="xMidYMid meet"
           style={{ pointerEvents: "none" }}
-        >
-          {hit ? "🌟" : "⭐"}
-        </text>
+        />
+        <image
+          href={hit ? starShine : star}
+          x={tx - 0.35}
+          y={ty - 0.35}
+          width={0.6}
+          height={0.6}
+          preserveAspectRatio="xMidYMid meet"
+          style={{ pointerEvents: "none" }}
+        />
       </svg>
     </PuzzleFrame>
   );

@@ -7,7 +7,7 @@ import {
   SNOW,
 } from "../../constants";
 import type { PuzzleDifficulty } from "../../Types";
-import redRibbon from "public/world/portal/images/bow.webp";
+import bell from "public/world/portal/images/bell_deco.webp";
 import { Button } from "components/ui/Button";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { ModalOverlay } from "components/ui/ModalOverlay";
@@ -332,8 +332,8 @@ export const JigsawPuzzle: React.FC<Props> = ({
       )}
 
       <div className="relative text-[#265c42] flex flex-col items-center justify-center w-full h-full">
-        <div className="relative w-full bottom-10 md:bottom-12 flex justify-center z-20">
-          <img className="absolute w-[6rem] md:w-[8rem] " src={redRibbon} />
+        <div className="relative w-full bottom-10 md:bottom-14 flex justify-center z-20">
+          <img className="absolute w-[6rem] md:w-[8rem] " src={bell} />
         </div>
 
         <div className="flex flex-col items-center gap-5">

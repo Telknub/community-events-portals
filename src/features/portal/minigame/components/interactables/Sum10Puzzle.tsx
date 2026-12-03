@@ -98,6 +98,7 @@ export const Sum10Puzzle: React.FC<PuzzleProps> = ({
           width: BOARD_SIZE,
           aspectRatio: `${w} / ${h}`,
           gridTemplateColumns: `repeat(${w}, 1fr)`,
+          gridTemplateRows: `repeat(${h}, 1fr)`,
         }}
       >
         {cells.map((c, i) => {
@@ -105,7 +106,7 @@ export const Sum10Puzzle: React.FC<PuzzleProps> = ({
           return (
             <div
               key={i}
-              className="flex items-center justify-center rounded font-bold select-none text-[min(5vw,1.4rem)]"
+              className="flex items-center justify-center rounded font-bold select-none text-[min(1.5rem,2rem)]"
               style={{
                 background:
                   c === 0

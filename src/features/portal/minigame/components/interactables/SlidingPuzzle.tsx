@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { PUZZLE_IMGS, SLIDING_PUZZLE_DIFFICULTY, SNOW } from "../../constants";
 import type { PuzzleDifficulty } from "../../Types";
 import { StatusBar } from "../hud/StatusBar";
-import redRibbon from "public/world/portal/images/bow.webp";
+import bell from "public/world/portal/images/bell_deco.webp";
 import { PORTAL_SOUNDS } from "../../constants";
 import { ModalOverlay } from "components/ui/ModalOverlay";
 import { InnerPanel } from "components/ui/Panel";
@@ -145,8 +145,8 @@ export const SlidingPuzzle: React.FC<Props> = ({
   return (
     <>
       <div className="fixed top-0 left-0 w-full h-screen backdrop-blur-sm flex items-center justify-center flex-col gap-4">
-        <div className="relative w-full bottom-4 flex justify-center z-20">
-          <img className="absolute w-[6rem] md:w-[8rem] " src={redRibbon} />
+        <div className="relative w-full bottom-12 flex justify-center z-20">
+          <img className="absolute w-[6rem] md:w-[8rem] " src={bell} />
         </div>
         <div className="flex flex-col items-center">
           <StatusBar
