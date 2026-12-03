@@ -2,10 +2,9 @@ import React from "react";
 import classnames from "classnames";
 import Decimal from "decimal.js-light";
 import { useSound } from "lib/utils/hooks/useSound";
-import { SUNNYSIDE } from "assets/sunnyside";
 
 import secondaryButton from "assets/ui/secondary_button.png";
-import borderbutton from "public/world/portal/images/christmas_button_white.webp";
+import borderbutton from "public/world/portal/images/Button_xmas.webp";
 
 import { useLongPress } from "lib/utils/hooks/useLongPress";
 import { PIXEL_SCALE } from "features/game/lib/constants";
@@ -64,8 +63,7 @@ export const Button: React.FC<React.PropsWithChildren<Props>> = ({
     ? longPressEvents
     : { onClick: !disabled ? onClickWithSound : undefined };
 
-  const buttonImage =
-    variant === "primary" ? borderbutton : secondaryButton;
+  const buttonImage = variant === "primary" ? borderbutton : secondaryButton;
   const buttonPressedImage =
     variant === "primary" ? borderbutton : secondaryButton;
 

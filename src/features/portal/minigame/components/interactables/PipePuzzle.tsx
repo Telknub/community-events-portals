@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import { StatusBar } from "../hud/StatusBar";
 import { PIPE_PUZZLE_DIFFICULTY, PORTAL_SOUNDS, SNOW } from "../../constants";
 import type { PuzzleDifficulty } from "../../Types";
-import redRibbon from "public/world/portal/images/bow.webp";
+import bell from "public/world/portal/images/bell_deco.webp";
 
 // --- Constants & Types ---
 
@@ -361,7 +361,7 @@ export const PipePuzzle: React.FC<Props> = ({
       <div className="relative text-[#265c42] flex flex-col items-center justify-center w-full h-full">
         <div>
           <div className="relative w-full bottom-8 md:bottom-12 flex justify-center z-20">
-            <img className="absolute w-[6rem] md:w-[8rem] " src={redRibbon} />
+            <img className="absolute w-[6rem] md:w-[8rem] " src={bell} />
           </div>
           <div
             className="p-3 border-[1rem] border-[#a22633] rounded-t-[2.5rem]"

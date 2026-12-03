@@ -6,7 +6,7 @@ import {
 } from "../../constants";
 import type { Cell, PuzzleDifficulty } from "../../Types";
 import { StatusBar } from "../hud/StatusBar";
-import redRibbon from "public/world/portal/images/bow.webp";
+import bell from "public/world/portal/images/bell_deco.webp";
 
 interface Props {
   onClose: () => void;
@@ -115,8 +115,8 @@ export const NonogramPuzzle: React.FC<Props> = ({
     <>
       <div className="fixed inset-0 bg-white-200 z-0 backdrop-blur-sm">
         <div className="relative text-[#265c42] flex flex-col items-center justify-center w-full h-full">
-          <div className="relative w-full bottom-10 md:bottom-12 flex justify-center z-20">
-            <img className="absolute w-[6rem] md:w-[8rem] " src={redRibbon} />
+          <div className="relative w-full bottom-10 md:bottom-16 flex justify-center z-20">
+            <img className="absolute w-[6rem] md:w-[8rem] " src={bell} />
           </div>
           <div
             className="md:p-[1rem] p-[.7rem] rounded-t-[3rem]"

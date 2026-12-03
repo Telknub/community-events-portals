@@ -6,8 +6,6 @@ import {
   pixelDarkBorderStyle,
   pixelLightBorderStyle,
   pixelGreenBorderStyle,
-  pixelBlueBorderStyle,
-  pixelHalloweenInnerBorderStyle,
 } from "features/game/lib/style";
 
 import usedButton from "assets/ui/used_button.png";
@@ -76,9 +74,9 @@ export const InnerPanel: React.FC<
     <div
       className={classNames(className)}
       style={{
-        ...pixelHalloweenInnerBorderStyle,
+        ...pixelGreenBorderStyle,
         padding: `${PIXEL_SCALE * 1}px`,
-        background: isDarkMode ? "#c0cbdc" : "#c0cbdc",
+        background: isDarkMode ? "#f9e6cf" : "#f9e6cf",
         ...style,
       }}
       ref={divRef}
@@ -148,9 +146,9 @@ export const OuterPanel: React.FC<React.PropsWithChildren<PanelProps>> = ({
       <div
         // Fix for dark mode
 
-        className={classNames(className, "bg-[#0099db]")}
+        className={classNames(className, "bg-[#1e6f50]")}
         style={{
-          ...pixelBlueBorderStyle,
+          ...pixelGreenBorderStyle,
           padding: `${PIXEL_SCALE * 1}px`,
           ...(hasTabs
             ? {

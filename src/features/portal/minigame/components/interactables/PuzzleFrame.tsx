@@ -1,6 +1,6 @@
 import React, { useRef, useState } from "react";
 import { StatusBar } from "../hud/StatusBar";
-import redRibbon from "public/world/portal/images/bow.webp";
+import bell from "public/world/portal/images/bell_deco.webp";
 import { PORTAL_SOUNDS, SNOW } from "../../constants";
 import type { PuzzleDifficulty } from "../../Types";
 import { PUZZLE_TEXTS } from "../../lib/PuzzleConfig";
@@ -114,8 +114,8 @@ export const PuzzleFrame: React.FC<FrameProps> = ({
   const text = PUZZLE_TEXTS[name] ?? { title: name, hint: "" };
   return (
     <div className="fixed top-0 left-0 w-full h-screen backdrop-blur-sm flex items-center justify-center flex-col gap-4">
-      <div className="relative w-full bottom-4 flex justify-center z-20">
-        <img className="absolute w-[6rem] md:w-[8rem]" src={redRibbon} />
+      <div className="relative w-full bottom-10 flex justify-center z-20">
+        <img className="absolute w-[6rem] md:w-[8rem]" src={bell} />
       </div>
       <div className="flex flex-col items-center">
         <StatusBar
