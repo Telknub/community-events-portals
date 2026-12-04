@@ -5,13 +5,13 @@ import { BaseScene } from "./Core/BaseScene";
 import type { MachineInterpreter } from "./lib/Machine";
 import { isTouchDevice } from "features/world/lib/device";
 import {
-  NEXT_DIFFICULTY_PUZZLE,
+  getPuzzleDifficulty,
   PORTAL_NAME,
   PUZZLE_POINTS_CONFIG,
   PUZZLE_TYPES,
   WALKING_SPEED,
 } from "./constants";
-import type { PuzzleDifficulty, PuzzleName } from "./Types";
+import type { PuzzleName } from "./Types";
 import { EventBus } from "./lib/EventBus";
 import type { NPCBumpkin } from "features/world/scenes/BaseScene";
 import { PuzzlePoint } from "./containers/PuzzlePoint";
@@ -190,7 +190,9 @@ export class Scene extends BaseScene {
       this.santaSleighs.forEach((sleigh) => sleigh.start());
       this.presents.forEach((present) => present.start());
     } else if (this.isGameReady) {
+      this.resetRun();
       this.portalService?.send("START");
+      this.syncDifficulty();
       this.velocity = WALKING_SPEED;
     }
 
@@ -199,7 +201,7 @@ export class Scene extends BaseScene {
 
   private initialiseProperties() {
     this.velocity = this.isGamePlaying ? WALKING_SPEED : 0;
-    this.puzzleTypes = structuredClone(PUZZLE_TYPES);
+    this.puzzleTypes = [...PUZZLE_TYPES];
   }
 
   private initializeControls() {
@@ -230,7 +232,28 @@ export class Scene extends BaseScene {
     });
   }
 
+  /**
+   * Ranked difficulty follows DIFFICULTY_CURVE: it depends only on how many puzzles
+   * were already played in this run (solved or failed). The HUD shows the difficulty
+   * of the next puzzle.
+   */
+  private syncDifficulty() {
+    this.portalService?.send("SET_DIFFICULTY", {
+      difficulty: getPuzzleDifficulty(this.puzzleCount),
+    });
+  }
+
+  /** A new run starts (START): puzzle counters go back to the first puzzle. */
+  private resetRun() {
+    this.puzzleOpen = false;
+    this.puzzleCount = 0;
+    this.nextPuzzleScore = this.POINTS_PER_PUZZLE;
+    this.setCatchEnabled(true);
+  }
+
   private checkPuzzleTrigger() {
+    // Only the ranked run opens puzzles: free play also gains score (GAIN_POINTS)
+    if (!this.isGamePlaying) return;
     if (this.puzzleOpen) return;
     if (this.getScore() < this.nextPuzzleScore) return;
 
@@ -243,6 +266,7 @@ export class Scene extends BaseScene {
     interactableModalManager.open("puzzle", {
       id: this.puzzleCount + 1,
       puzzleType,
+      difficulty: getPuzzleDifficulty(this.puzzleCount),
     });
   }
 
@@ -265,41 +289,17 @@ export class Scene extends BaseScene {
       this.puzzleCount++;
       this.nextPuzzleScore = this.getScore() + this.POINTS_PER_PUZZLE;
       this.setCatchEnabled(true);
+      this.syncDifficulty();
     };
     EventBus.on("close-puzzle", onPuzzleDone);
     EventBus.on("hurt-player", onPuzzleDone);
     EventBus.on("puzzle-closed", onPuzzleDone);
-
-    const onNextLevel = () => {
-      const currentDifficulty = this.portalService?.state.context
-        .difficulty as PuzzleDifficulty;
-      const nextDifficulty = NEXT_DIFFICULTY_PUZZLE[currentDifficulty];
-      if (!nextDifficulty) return; //
-
-      // this.cameras.main.fadeOut(500);
-      this.portalService?.send("SET_DIFFICULTY", {
-        difficulty: nextDifficulty,
-      });
-
-      this.cameras.main.once("camerafadeoutcomplete", () => {
-        interactableModalManager.open("difficulty-message", {
-          difficulty: nextDifficulty,
-        });
-        this.time.delayedCall(2000, () => {
-          interactableModalManager.open(undefined);
-          this.cameras.main.fadeIn(500);
-          this.scene.restart();
-        });
-      });
-    };
-    EventBus.on("next-level", onNextLevel);
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       scoreSub?.unsubscribe();
       EventBus.off("close-puzzle", onPuzzleDone);
       EventBus.off("hurt-player", onPuzzleDone);
       EventBus.off("puzzle-closed", onPuzzleDone);
-      EventBus.off("next-level", onNextLevel);
     });
   }
 

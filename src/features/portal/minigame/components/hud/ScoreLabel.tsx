@@ -14,6 +14,8 @@ export const ScoreLabel: React.FC = () => {
   const score = useSelector(portalService, _score);
 
   return (
-    <Label type="default">{`${t("minigame.scoreTitle")}: ${Math.round(score)}`}</Label>
+    <Label type="default">
+      {t("minigame.scoreValue", { score: Math.round(score) })}
+    </Label>
   );
 };

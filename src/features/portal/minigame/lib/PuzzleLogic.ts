@@ -5,6 +5,7 @@
  * Every generator builds the puzzle from a SOLVED state (or verifies it with a
  * solver), so every board handed to the player is solvable.
  */
+import { MAGIC_SQUARES_4 } from "./MagicSquares";
 
 export const rand = (n: number) => Math.floor(Math.random() * n);
 export const randInt = (a: number, b: number) => a + rand(b - a + 1);
@@ -85,7 +86,12 @@ export const tubesSolved = (tubes: Tubes, cap: number) =>
     (t) => t.length === 0 || (t.length === cap && t.every((c) => c === t[0])),
   );
 
-export const canPour = (tubes: Tubes, from: number, to: number, cap: number) => {
+export const canPour = (
+  tubes: Tubes,
+  from: number,
+  to: number,
+  cap: number,
+) => {
   if (from === to) return false;
   const a = tubes[from];
   const b = tubes[to];
@@ -94,15 +100,29 @@ export const canPour = (tubes: Tubes, from: number, to: number, cap: number) => 
 };
 
 /** Moves the whole run of same-coloured balls on top (as many as fit). */
-export const pour = (tubes: Tubes, from: number, to: number, cap: number): Tubes => {
+export const pour = (
+  tubes: Tubes,
+  from: number,
+  to: number,
+  cap: number,
+): Tubes => {
   const next = tubes.map((t) => [...t]);
-  while (canPour(next, from, to, cap)) next[to].push(next[from].pop() as number);
+  while (canPour(next, from, to, cap))
+    next[to].push(next[from].pop() as number);
   return next;
 };
 
 /** Returns true when the tubes can be solved (bounded search). */
-export const solveTubes = (tubes: Tubes, cap: number, nodeCap = 50000): boolean => {
-  const key = (t: Tubes) => t.map((x) => x.join("")).sort().join("|");
+export const solveTubes = (
+  tubes: Tubes,
+  cap: number,
+  nodeCap = 50000,
+): boolean => {
+  const key = (t: Tubes) =>
+    t
+      .map((x) => x.join(""))
+      .sort()
+      .join("|");
   const seen = new Set<string>([key(tubes)]);
   const stack: Tubes[] = [tubes];
   while (stack.length && seen.size < nodeCap) {
@@ -112,7 +132,12 @@ export const solveTubes = (tubes: Tubes, cap: number, nodeCap = 50000): boolean 
       for (let j = 0; j < s.length; j++) {
         if (!canPour(s, i, j, cap)) continue;
         // pointless: pouring a pure tube into an empty tube
-        if (!s[j].length && s[i].every((c) => c === s[i][0]) && s[i].length === cap) continue;
+        if (
+          !s[j].length &&
+          s[i].every((c) => c === s[i][0]) &&
+          s[i].length === cap
+        )
+          continue;
         const n = pour(s, i, j, cap);
         const k = key(n);
         if (!seen.has(k)) {
@@ -125,23 +150,38 @@ export const solveTubes = (tubes: Tubes, cap: number, nodeCap = 50000): boolean 
   return false;
 };
 
-export const generateColorSort = (colors: number, empty: number, cap: number): Tubes => {
+export const generateColorSort = (
+  colors: number,
+  empty: number,
+  cap: number,
+): Tubes => {
   for (let attempt = 0; attempt < 100; attempt++) {
-    const balls = shuffle(range(colors).flatMap((c) => Array(cap).fill(c) as number[]));
-    const tubes: Tubes = range(colors).map((i) => balls.slice(i * cap, (i + 1) * cap));
+    const balls = shuffle(
+      range(colors).flatMap((c) => Array(cap).fill(c) as number[]),
+    );
+    const tubes: Tubes = range(colors).map((i) =>
+      balls.slice(i * cap, (i + 1) * cap),
+    );
     if (tubes.some((t) => t.every((c) => c === t[0]))) continue;
     return [...tubes, ...range(empty).map(() => [] as number[])];
   }
   // fallback: a trivial-but-valid board
   const tubes: Tubes = range(colors).map((c) => Array(cap).fill(c) as number[]);
-  [tubes[0][cap - 1], tubes[1][cap - 1]] = [tubes[1][cap - 1], tubes[0][cap - 1]];
+  [tubes[0][cap - 1], tubes[1][cap - 1]] = [
+    tubes[1][cap - 1],
+    tubes[0][cap - 1],
+  ];
   return [...tubes, ...range(empty).map(() => [] as number[])];
 };
 
 // ===========================================================================
 // CODEBREAKER (Mastermind)
 // ===========================================================================
-export const generateSecret = (pegs: number, colors: number, unique: boolean): number[] =>
+export const generateSecret = (
+  pegs: number,
+  colors: number,
+  unique: boolean,
+): number[] =>
   unique
     ? shuffle(range(colors)).slice(0, pegs)
     : range(pegs).map(() => rand(colors));
@@ -183,15 +223,16 @@ const hamiltonianPath = (size: number, maxSteps = 20000): number[] | null => {
   const visited: boolean[] = Array(N).fill(false);
   const path: number[] = [];
   let steps = 0;
-  const free = (n: number) => neighbors(n, size, size).filter((m) => !visited[m]).length;
+  const free = (n: number) =>
+    neighbors(n, size, size).filter((m) => !visited[m]).length;
   const dfs = (i: number): boolean => {
     if (++steps > maxSteps) return false;
     visited[i] = true;
     path.push(i);
     if (path.length === N) return true;
-    const cand = shuffle(neighbors(i, size, size).filter((n) => !visited[n])).sort(
-      (a, b) => free(a) - free(b),
-    );
+    const cand = shuffle(
+      neighbors(i, size, size).filter((n) => !visited[n]),
+    ).sort((a, b) => free(a) - free(b));
     for (const n of cand) {
       if (dfs(n)) return true;
       if (steps > maxSteps) break;
@@ -219,7 +260,8 @@ export const generateFlow = (size: number, pairs: number): FlowPuzzle => {
     cuts.sort((a, b) => a - b);
     const bounds = [0, ...cuts, N];
     const solution: number[][] = [];
-    for (let i = 0; i < bounds.length - 1; i++) solution.push(path.slice(bounds[i], bounds[i + 1]));
+    for (let i = 0; i < bounds.length - 1; i++)
+      solution.push(path.slice(bounds[i], bounds[i + 1]));
     if (solution.some((s) => s.length < 3)) continue;
     return {
       size,
@@ -244,7 +286,10 @@ export const generateFlow = (size: number, pairs: number): FlowPuzzle => {
   };
 };
 
-export const flowSolved = (paths: Record<number, number[]>, pairs: [number, number][]) =>
+export const flowSolved = (
+  paths: Record<number, number[]>,
+  pairs: [number, number][],
+) =>
   pairs.every(([a, b], k) => {
     const p = paths[k];
     if (!p || p.length < 2) return false;
@@ -300,7 +345,8 @@ export const unblockReach = (cars: Car[], i: number): number[] => {
 export const unblockSet = (cars: Car[], i: number, p: number): Car[] =>
   cars.map((c, j) => (j !== i ? c : c.horiz ? { ...c, x: p } : { ...c, y: p }));
 
-export const unblockWon = (cars: Car[]) => cars[0].x + cars[0].len === UNBLOCK_N;
+export const unblockWon = (cars: Car[]) =>
+  cars[0].x + cars[0].len === UNBLOCK_N;
 
 /** BFS: minimum number of moves (sliding any distance = 1 move). -1 if unsolvable / too big. */
 export const solveUnblock = (cars: Car[], cap = 40000): number => {
@@ -321,7 +367,8 @@ export const solveUnblock = (cars: Car[], cap = 40000): number => {
     for (const s of frontier) {
       if (s[0] + len[0] === UNBLOCK_N) return d;
       occ.fill(-1);
-      for (let i = 0; i < n; i++) for (let k = 0; k < len[i]; k++) occ[cellAt(i, s[i] + k)] = i;
+      for (let i = 0; i < n; i++)
+        for (let k = 0; k < len[i]; k++) occ[cellAt(i, s[i] + k)] = i;
       for (let i = 0; i < n; i++) {
         for (let p = s[i] + 1; p + len[i] - 1 < UNBLOCK_N; p++) {
           if (occ[cellAt(i, p + len[i] - 1)] !== -1) break;
@@ -352,146 +399,203 @@ export const solveUnblock = (cars: Car[], cap = 40000): number => {
   return -1;
 };
 
-// Placeholder level used only if generation fails (2 moves).
-export const UNBLOCK_FALLBACK: Car[] = [
-  { x: 0, y: 2, len: 2, horiz: true },
-  { x: 3, y: 1, len: 2, horiz: false },
-  { x: 5, y: 2, len: 3, horiz: false },
-  { x: 4, y: 0, len: 2, horiz: true },
-];
+/**
+ * Boards (lib/UnblockLevels.ts) are stored as 36-char strings, row by row: "." = empty, "A" = Santa (red car), other
+ * letters = one car each.
+ */
+export const parseUnblock = (board: string): Car[] => {
+  const cells = new Map<string, number[]>();
+  for (let i = 0; i < UNBLOCK_N * UNBLOCK_N; i++) {
+    const ch = board[i];
+    if (ch === ".") continue;
+    cells.set(ch, [...(cells.get(ch) ?? []), i]);
+  }
+  const toCar = (idx: number[]): Car => {
+    const x = idx[0] % UNBLOCK_N;
+    const y = Math.floor(idx[0] / UNBLOCK_N);
+    const horiz = idx.length > 1 && Math.floor(idx[1] / UNBLOCK_N) === y;
+    return { x, y, len: idx.length, horiz };
+  };
+  const letters = [...cells.keys()].sort();
+  return letters.map((l) => toCar(cells.get(l) as number[]));
+};
 
-const randomCar = (): Car => {
-  const horiz = Math.random() < 0.4;
-  const len = Math.random() < 0.7 ? 2 : 3;
+/** Inverse of parseUnblock (car i gets letter A + i). */
+export const encodeUnblock = (cars: Car[]): string => {
+  const g: string[] = Array(UNBLOCK_N * UNBLOCK_N).fill(".");
+  cars.forEach((c, i) => {
+    for (let k = 0; k < c.len; k++) {
+      const x = c.horiz ? c.x + k : c.x;
+      const y = c.horiz ? c.y : c.y + k;
+      g[y * UNBLOCK_N + x] = String.fromCharCode(65 + i);
+    }
+  });
+  return g.join("");
+};
+
+/** Mirror top <-> bottom. Same puzzle (same shortest solution), different look. */
+export const flipUnblock = (cars: Car[]): Car[] =>
+  cars.map((c) => ({
+    ...c,
+    y: c.horiz ? UNBLOCK_N - 1 - c.y : UNBLOCK_N - c.len - c.y,
+  }));
+
+/**
+ * Picks a random board of the list and varies it: random top/bottom mirror and
+ * random order of the other cars (so their colours change). Santa stays car 0.
+ */
+export const pickUnblock = (boards: string[]): Car[] => {
+  const cars = parseUnblock(pick(boards));
+  const [santa, ...others] = Math.random() < 0.5 ? flipUnblock(cars) : cars;
+  return [santa, ...shuffle(others)];
+};
+
+// ===========================================================================
+// ICE SLIDE (boards in lib/IceLevels.ts)
+// ===========================================================================
+export const ICE_EMPTY = 0;
+export const ICE_ROCK = 1;
+/** ICE_ARROW + DIRS index (0 up, 1 right, 2 down, 3 left) */
+export const ICE_ARROW = 2;
+
+export interface IcePuzzle {
+  size: number;
+  /** ICE_EMPTY / ICE_ROCK / ICE_ARROW + direction, row by row */
+  cells: number[];
+  start: number;
+  goal: number;
+}
+
+export const isIceArrow = (v: number) => v >= ICE_ARROW && v < ICE_ARROW + 4;
+
+/**
+ * Cells the player slides through from `pos` going `dir` (pos not included), so the last one
+ * is where they stop. Stops before a tree / the edge and on the goal. Entering an arrow sends
+ * the player the arrow's way, whatever way they came from.
+ * [] = can't move that way; null = the arrows send the player round in an endless loop.
+ */
+export const icePath = (
+  p: IcePuzzle,
+  pos: number,
+  dir: number,
+): number[] | null => {
+  const { size, cells, goal } = p;
+  let x = pos % size;
+  let y = Math.floor(pos / size);
+  let d = dir;
+  const path: number[] = [];
+  const seen = new Set<number>();
+  for (;;) {
+    const nx = x + DIRS[d][0];
+    const ny = y + DIRS[d][1];
+    if (nx < 0 || ny < 0 || nx >= size || ny >= size) break;
+    if (cells[ny * size + nx] === ICE_ROCK) break;
+    x = nx;
+    y = ny;
+    const i = y * size + x;
+    path.push(i);
+    if (i === goal) break;
+    if (isIceArrow(cells[i])) {
+      d = cells[i] - ICE_ARROW;
+      if (seen.has(i * 4 + d)) return null;
+      seen.add(i * 4 + d);
+    }
+  }
+  return path;
+};
+
+/** Where the player stops (pos itself when the move is impossible). */
+export const iceSlide = (p: IcePuzzle, pos: number, dir: number): number => {
+  const path = icePath(p, pos, dir);
+  return path && path.length ? path[path.length - 1] : pos;
+};
+
+/**
+ * Shortest solution (in moves) by BFS over the cells the player can stop on.
+ *  - moves = -1 when the goal can't be reached
+ *  - arrows = arrows crossed by that shortest solution
+ *  - loop = some reachable move sends the player round forever (such boards are not used)
+ *  - stops = cells the player can stop on
+ */
+export const solveIce = (p: IcePuzzle) => {
+  const prev = new Map<number, { from: number; arrows: number }>();
+  prev.set(p.start, { from: -1, arrows: 0 });
+  const queue = [p.start];
+  const dist = new Map<number, number>([[p.start, 0]]);
+  let loop = false;
+  for (let h = 0; h < queue.length; h++) {
+    const pos = queue[h];
+    if (pos === p.goal) continue;
+    for (let d = 0; d < 4; d++) {
+      const path = icePath(p, pos, d);
+      if (path === null) {
+        loop = true;
+        continue;
+      }
+      if (!path.length) continue;
+      const next = path[path.length - 1];
+      if (dist.has(next)) continue;
+      dist.set(next, (dist.get(pos) as number) + 1);
+      prev.set(next, {
+        from: pos,
+        arrows: path.filter((i) => isIceArrow(p.cells[i])).length,
+      });
+      queue.push(next);
+    }
+  }
+  const moves = dist.get(p.goal) ?? -1;
+  let arrows = 0;
+  if (moves > 0)
+    for (let c = p.goal; c !== p.start; ) {
+      const s = prev.get(c) as { from: number; arrows: number };
+      arrows += s.arrows;
+      c = s.from;
+    }
+  return { moves, arrows, loop, stops: dist.size };
+};
+
+/** Board as text: "start,goal,cells" with one digit per cell (see IcePuzzle). */
+export const parseIce = (board: string): IcePuzzle => {
+  const [start, goal, cells] = board.split(",");
   return {
-    horiz,
-    len,
-    x: randInt(0, horiz ? UNBLOCK_N - len : UNBLOCK_N - 1),
-    y: randInt(0, horiz ? UNBLOCK_N - 1 : UNBLOCK_N - len),
+    size: Math.round(Math.sqrt(cells.length)),
+    cells: cells.split("").map(Number),
+    start: Number(start),
+    goal: Number(goal),
   };
 };
 
-const carFits = (cars: Car[], c: Car, skip = -1) => {
-  if (c.horiz && c.y === 2) return false; // would block the red car's row forever
-  const g = occupancy(cars, skip);
-  for (let k = 0; k < c.len; k++) {
-    const x = c.horiz ? c.x + k : c.x;
-    const y = c.horiz ? c.y : c.y + k;
-    if (g[y * UNBLOCK_N + x] !== -1) return false;
-  }
-  return true;
+export const encodeIce = (p: IcePuzzle): string =>
+  `${p.start},${p.goal},${p.cells.join("")}`;
+
+/** t = 0..7: bit 0 mirrors left / right, then t >> 1 quarter turns clockwise. */
+export const transformIce = (p: IcePuzzle, t: number): IcePuzzle => {
+  const n = p.size;
+  const map = (i: number) => {
+    let x = i % n;
+    let y = Math.floor(i / n);
+    if (t & 1) x = n - 1 - x;
+    for (let r = 0; r < t >> 1; r++) [x, y] = [n - 1 - y, x];
+    return y * n + x;
+  };
+  const turn = (v: number) => {
+    if (!isIceArrow(v)) return v;
+    let d = v - ICE_ARROW;
+    if (t & 1 && d % 2 === 1) d = 4 - d; // right <-> left
+    d = (d + (t >> 1)) % 4; // a clockwise turn: up -> right -> down -> left
+    return ICE_ARROW + d;
+  };
+  const cells: number[] = Array(n * n).fill(ICE_EMPTY);
+  p.cells.forEach((v, i) => (cells[map(i)] = turn(v)));
+  return { size: n, cells, start: map(p.start), goal: map(p.goal) };
 };
 
-/** Random board + hill climbing (move cars around) until the shortest solution is in [min, max]. */
-export const generateUnblock = (n: number, min: number, max: number): Car[] => {
-  let best: Car[] | null = null;
-  let bestDist = -1;
-  for (let attempt = 0; attempt < 25; attempt++) {
-    let cars: Car[] = [{ x: randInt(0, 1), y: 2, len: 2, horiz: true }];
-    let guard = 0;
-    while (cars.length < n && guard++ < 80) {
-      const c = randomCar();
-      if (carFits(cars, c)) cars = [...cars, c];
-    }
-    let m = solveUnblock(cars);
-    for (let it = 0; it < 60 && !(m >= min && m <= max); it++) {
-      const i = randInt(1, cars.length - 1);
-      const c = randomCar();
-      const moved: Car = { ...c, horiz: cars[i].horiz, len: cars[i].len };
-      moved.x = randInt(0, moved.horiz ? UNBLOCK_N - moved.len : UNBLOCK_N - 1);
-      moved.y = randInt(0, moved.horiz ? UNBLOCK_N - 1 : UNBLOCK_N - moved.len);
-      if (!carFits(cars, moved, i)) continue;
-      const candidate = cars.map((x, j) => (j === i ? moved : x));
-      const d = solveUnblock(candidate);
-      if (d > m && d <= max) {
-        cars = candidate;
-        m = d;
-      }
-    }
-    if (m >= min && m <= max) return cars;
-    if (m > bestDist) {
-      best = cars;
-      bestDist = m;
-    }
-  }
-  return best && bestDist > 0 ? best : UNBLOCK_FALLBACK;
-};
+/** Random board of the list, randomly rotated / mirrored for more variety. */
+export const pickIce = (boards: string[]): IcePuzzle =>
+  transformIce(parseIce(pick(boards)), rand(8));
 
 // ===========================================================================
-// ICE SLIDE
-// ===========================================================================
-export interface IcePuzzle {
-  size: number;
-  rocks: boolean[];
-  start: number;
-  goal: number;
-  min: number;
-}
-
-/** Slides until the next cell is a rock / the wall. Passing over the goal stops there. */
-export const iceSlide = (
-  rocks: boolean[],
-  size: number,
-  goal: number,
-  pos: number,
-  dir: [number, number],
-): number => {
-  let x = pos % size;
-  let y = Math.floor(pos / size);
-  for (;;) {
-    const nx = x + dir[0];
-    const ny = y + dir[1];
-    if (nx < 0 || ny < 0 || nx >= size || ny >= size || rocks[ny * size + nx]) break;
-    x = nx;
-    y = ny;
-    if (y * size + x === goal) break;
-  }
-  return y * size + x;
-};
-
-export const iceSolve = (rocks: boolean[], size: number, start: number, goal: number): number => {
-  const dist = new Map<number, number>([[start, 0]]);
-  const queue = [start];
-  for (let h = 0; h < queue.length; h++) {
-    const p = queue[h];
-    if (p === goal) return dist.get(p) as number;
-    for (const d of DIRS) {
-      const n = iceSlide(rocks, size, goal, p, d);
-      if (!dist.has(n)) {
-        dist.set(n, (dist.get(p) as number) + 1);
-        queue.push(n);
-      }
-    }
-  }
-  return -1;
-};
-
-export const generateIce = (size: number, nRocks: number, min: number, max: number): IcePuzzle => {
-  let best: IcePuzzle | null = null;
-  for (let attempt = 0; attempt < 500; attempt++) {
-    const cells = shuffle(range(size * size));
-    const start = cells[0];
-    const goal = cells[1];
-    const rocks: boolean[] = Array(size * size).fill(false);
-    cells.slice(2, 2 + nRocks).forEach((i) => (rocks[i] = true));
-    const m = iceSolve(rocks, size, start, goal);
-    if (m >= min && m <= max) return { size, rocks, start, goal, min: m };
-    if (m > 0 && (!best || Math.abs(m - min) < Math.abs(best.min - min)))
-      best = { size, rocks, start, goal, min: m };
-  }
-  return (
-    best ?? {
-      size,
-      rocks: range(size * size).map((i) => i === size + 1),
-      start: 0,
-      goal: size * size - 1,
-      min: 2,
-    }
-  );
-};
-
-// ===========================================================================
-// SOKOBAN (generated with reverse "pull" moves => always solvable)
+// SOKOBAN (boards in lib/SokobanLevels.ts)
 // ===========================================================================
 export interface SokobanPuzzle {
   size: number;
@@ -500,45 +604,6 @@ export interface SokobanPuzzle {
   targets: number[];
   player: number;
 }
-
-export const generateSokoban = (size: number, nBoxes: number, steps: number): SokobanPuzzle => {
-  const N = size * size;
-  for (let attempt = 0; attempt < 200; attempt++) {
-    const walls: boolean[] = Array(N).fill(false);
-    shuffle(range(N))
-      .slice(0, Math.floor(size * 0.8))
-      .forEach((i) => (walls[i] = true));
-    const free = range(N).filter((i) => !walls[i]);
-    if (free.length < nBoxes * 2 + 2) continue;
-    const spots = shuffle(free);
-    const targets = spots.slice(0, nBoxes);
-    const boxes = [...targets];
-    let player = spots[nBoxes];
-    const blocked = (x: number, y: number) =>
-      x < 0 || y < 0 || x >= size || y >= size || walls[y * size + x] || boxes.includes(y * size + x);
-    for (let s = 0; s < steps; s++) {
-      const [dx, dy] = pick(DIRS);
-      const px = player % size;
-      const py = Math.floor(player / size);
-      if (blocked(px + dx, py + dy)) continue;
-      const bx = px - dx;
-      const by = py - dy;
-      const idx = bx >= 0 && by >= 0 && bx < size && by < size ? boxes.indexOf(by * size + bx) : -1;
-      if (idx >= 0 && Math.random() < 0.7) boxes[idx] = py * size + px; // pull the box
-      player = (py + dy) * size + (px + dx);
-    }
-    const off = boxes.filter((b) => !targets.includes(b)).length;
-    if (off >= Math.max(1, nBoxes - 1)) return { size, walls, boxes, targets, player };
-  }
-  // fallback (placeholder): 1 box, 1 push
-  return {
-    size,
-    walls: Array(N).fill(false),
-    boxes: [size + 2],
-    targets: [2 * size + 2],
-    player: 2,
-  };
-};
 
 export interface SokobanState {
   boxes: number[];
@@ -554,14 +619,20 @@ export const sokobanMove = (
 ): SokobanState | null => {
   const px = (s.player % size) + dir[0];
   const py = Math.floor(s.player / size) + dir[1];
-  const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < size && y < size;
+  const inside = (x: number, y: number) =>
+    x >= 0 && y >= 0 && x < size && y < size;
   if (!inside(px, py) || walls[py * size + px]) return null;
   const target = py * size + px;
   const bi = s.boxes.indexOf(target);
   if (bi < 0) return { boxes: s.boxes, player: target };
   const bx = px + dir[0];
   const by = py + dir[1];
-  if (!inside(bx, by) || walls[by * size + bx] || s.boxes.includes(by * size + bx)) return null;
+  if (
+    !inside(bx, by) ||
+    walls[by * size + bx] ||
+    s.boxes.includes(by * size + bx)
+  )
+    return null;
   const boxes = [...s.boxes];
   boxes[bi] = by * size + bx;
   return { boxes, player: target };
@@ -570,10 +641,136 @@ export const sokobanMove = (
 export const sokobanSolved = (boxes: number[], targets: number[]) =>
   boxes.every((b) => targets.includes(b));
 
+/**
+ * Boards (lib/SokobanLevels.ts) are stored as size*size chars, row by row, in the usual Sokoban notation:
+ * "#" tree (wall), "-" floor, "$" gift, "." target, "*" gift on target, "@" Santa, "+" Santa on target.
+ */
+export const parseSokoban = (board: string): SokobanPuzzle => {
+  const size = Math.round(Math.sqrt(board.length));
+  const walls: boolean[] = [];
+  const boxes: number[] = [];
+  const targets: number[] = [];
+  let player = 0;
+  [...board].forEach((ch, i) => {
+    walls.push(ch === "#");
+    if (ch === "$" || ch === "*") boxes.push(i);
+    if (ch === "." || ch === "*" || ch === "+") targets.push(i);
+    if (ch === "@" || ch === "+") player = i;
+  });
+  return { size, walls, boxes, targets, player };
+};
+
+export const encodeSokoban = (p: SokobanPuzzle): string =>
+  range(p.size * p.size)
+    .map((i) => {
+      if (p.walls[i]) return "#";
+      const box = p.boxes.includes(i);
+      const target = p.targets.includes(i);
+      if (i === p.player) return target ? "+" : "@";
+      if (box) return target ? "*" : "$";
+      return target ? "." : "-";
+    })
+    .join("");
+
+/**
+ * The 8 rotations / mirrors of a square board are the same puzzle (same shortest solution).
+ * `t` = 0..7: bit 0 mirrors, bits 1-2 rotate 0 / 90 / 180 / 270 degrees.
+ */
+export const transformSokoban = (
+  p: SokobanPuzzle,
+  t: number,
+): SokobanPuzzle => {
+  const n = p.size;
+  const map = (i: number) => {
+    let x = i % n;
+    let y = Math.floor(i / n);
+    if (t & 1) x = n - 1 - x;
+    for (let r = 0; r < t >> 1; r++) [x, y] = [n - 1 - y, x];
+    return y * n + x;
+  };
+  const walls: boolean[] = Array(n * n).fill(false);
+  p.walls.forEach((w, i) => (walls[map(i)] = w));
+  return {
+    size: n,
+    walls,
+    boxes: p.boxes.map(map),
+    targets: p.targets.map(map),
+    player: map(p.player),
+  };
+};
+
+/** Random board of the list, randomly rotated / mirrored for more variety. */
+export const pickSokoban = (boards: string[]): SokobanPuzzle =>
+  transformSokoban(parseSokoban(pick(boards)), rand(8));
+
+/** Cells Santa can walk to without pushing anything. */
+export const sokobanReach = (
+  walls: boolean[],
+  size: number,
+  boxes: number[],
+  from: number,
+): Set<number> => {
+  const seen = new Set<number>([from]);
+  const stack = [from];
+  while (stack.length) {
+    const c = stack.pop() as number;
+    for (const nb of neighbors(c, size, size)) {
+      if (!seen.has(nb) && !walls[nb] && !boxes.includes(nb)) {
+        seen.add(nb);
+        stack.push(nb);
+      }
+    }
+  }
+  return seen;
+};
+
+/** BFS: minimum number of pushes to solve (walking is free). -1 if unsolvable / too big. */
+export const solveSokoban = (p: SokobanPuzzle, cap = 500000): number => {
+  const { size, walls, targets } = p;
+  const key = (boxes: number[], reach: Set<number>) =>
+    `${[...boxes].sort((a, b) => a - b).join(",")}|${Math.min(...reach)}`;
+  type Node = { boxes: number[]; player: number };
+  const startReach = sokobanReach(walls, size, p.boxes, p.player);
+  const seen = new Set<string>([key(p.boxes, startReach)]);
+  let frontier: Node[] = [{ boxes: p.boxes, player: p.player }];
+  for (let d = 0; frontier.length; d++) {
+    const next: Node[] = [];
+    for (const s of frontier) {
+      if (sokobanSolved(s.boxes, targets)) return d;
+      const reach = sokobanReach(walls, size, s.boxes, s.player);
+      s.boxes.forEach((b, bi) => {
+        DIRS.forEach(([dx, dy]) => {
+          const bx = b % size;
+          const by = Math.floor(b / size);
+          const from = (by - dy) * size + (bx - dx); // where Santa stands to push
+          const to = (by + dy) * size + (bx + dx); // where the gift goes
+          const inside = (x: number, y: number) =>
+            x >= 0 && y >= 0 && x < size && y < size;
+          if (!inside(bx - dx, by - dy) || !reach.has(from)) return;
+          if (!inside(bx + dx, by + dy) || walls[to] || s.boxes.includes(to))
+            return;
+          const boxes = s.boxes.map((x, j) => (j === bi ? to : x));
+          const k = key(boxes, sokobanReach(walls, size, boxes, b));
+          if (seen.has(k)) return;
+          seen.add(k);
+          next.push({ boxes, player: b });
+        });
+      });
+    }
+    if (seen.size > cap) return -1;
+    frontier = next;
+  }
+  return -1;
+};
+
 // ===========================================================================
 // FLOOD IT
 // ===========================================================================
-export const floodFill = (grid: number[], size: number, color: number): number[] => {
+export const floodFill = (
+  grid: number[],
+  size: number,
+  color: number,
+): number[] => {
   const old = grid[0];
   if (old === color) return grid;
   const next = [...grid];
@@ -611,7 +808,11 @@ const floodRegion = (grid: number[], size: number) => {
 };
 
 /** Greedy solver (pick the colour that grows the flooded area the most). */
-export const greedyFlood = (grid: number[], size: number, colors: number): number => {
+export const greedyFlood = (
+  grid: number[],
+  size: number,
+  colors: number,
+): number => {
   let g = grid;
   let moves = 0;
   while (!floodDone(g) && moves < 200) {
@@ -660,9 +861,15 @@ export const ringsMove = (
   return o;
 };
 
-export const ringsSolved = (offsets: number[]) => offsets.every((o) => o === offsets[0]);
+export const ringsSolved = (offsets: number[]) =>
+  offsets.every((o) => o === offsets[0]);
 
-export const generateRings = (rings: number, seg: number, coupled: boolean, scramble: number): number[] => {
+export const generateRings = (
+  rings: number,
+  seg: number,
+  coupled: boolean,
+  scramble: number,
+): number[] => {
   for (let attempt = 0; attempt < 50; attempt++) {
     let o: number[] = Array(rings).fill(0);
     for (let i = 0; i < scramble; i++)
@@ -700,7 +907,12 @@ export const jugActions = (state: number[], caps: number[]): number[][] => {
   return res;
 };
 
-export const jugPour = (state: number[], caps: number[], from: number, to: number): number[] => {
+export const jugPour = (
+  state: number[],
+  caps: number[],
+  from: number,
+  to: number,
+): number[] => {
   const amt = Math.min(state[from], caps[to] - state[to]);
   const s = [...state];
   s[from] -= amt;
@@ -714,7 +926,12 @@ export interface JugsPuzzle {
   min: number;
 }
 
-export const generateJugs = (jugs: number, maxCap: number, min: number, max: number): JugsPuzzle => {
+export const generateJugs = (
+  jugs: number,
+  maxCap: number,
+  min: number,
+  max: number,
+): JugsPuzzle => {
   for (let attempt = 0; attempt < 200; attempt++) {
     const caps = shuffle(range(maxCap - 1).map((i) => i + 2))
       .slice(0, jugs)
@@ -750,33 +967,107 @@ export const generateJugs = (jugs: number, maxCap: number, min: number, max: num
 };
 
 // ===========================================================================
-// LASER & MIRRORS   (mirror values: 0 none, 1 "/", 2 "\")
+// LASER & MIRRORS
 // ===========================================================================
+/**
+ * Cell values:
+ *  0          empty
+ *  1 / 2      two-sided mirror "/" or "\" (a tap flips it)
+ *  3 4 5 6    one-sided mirror, rotated 0 / 90 / 180 / 270 degrees (a tap turns it 90 degrees):
+ *             3 = "/" reflecting top-left,  4 = "\" reflecting top-right,
+ *             5 = "/" reflecting bottom-right, 6 = "\" reflecting bottom-left.
+ *             The other side (brown) stops the beam.
+ *  7          block: stops the beam (can't be touched)
+ *  8 9 10 11  one-way gate: the beam only goes through moving up / right / down / left
+ *             (same order as DIRS); any other way stops it (can't be touched)
+ */
+export const LASER_EMPTY = 0;
+export const LASER_BLOCK = 7;
+export const LASER_GATE = 8; // + direction index
+
 export interface LaserPuzzle {
   size: number;
-  row: number; // laser enters from the left edge on this row
-  mirrors: number[]; // scrambled state
+  row: number; // the beam enters from the left edge on this row
+  mirrors: number[]; // cell values (see above), starting state
   target: number;
-  solution: number[]; // mirrors in the solved orientation (for tests)
 }
 
-export const traceLaser = (mirrors: number[], size: number, row: number, target: number) => {
+export const isLaserMirror = (v: number) => v >= 1 && v <= 6;
+export const isOneSided = (v: number) => v >= 3 && v <= 6;
+export const isLaserGate = (v: number) => v >= LASER_GATE && v < LASER_GATE + 4;
+
+/** Next state when the player taps a mirror. */
+export const turnMirror = (v: number) =>
+  v === 1 ? 2 : v === 2 ? 1 : isOneSided(v) ? 3 + ((v - 3 + 1) % 4) : v;
+
+/** All the states a mirror can be turned into (its own included). */
+export const mirrorStates = (v: number) =>
+  isOneSided(v) ? [3, 4, 5, 6] : isLaserMirror(v) ? [1, 2] : [v];
+
+/** Taps needed to turn mirror `from` into `to`. */
+export const mirrorTaps = (from: number, to: number) =>
+  isOneSided(from) ? (to - from + 4) % 4 : from === to ? 0 : 1;
+
+/**
+ * What a cell does to a beam moving (dx, dy): the new direction, or null when it stops there.
+ * "/" sends right->up, down->left, left->down, up->right. "\" sends right->down, up->left,
+ * left->up, down->right.
+ */
+export const laserStep = (
+  v: number,
+  dx: number,
+  dy: number,
+): [number, number] | null => {
+  if (v === LASER_EMPTY) return [dx, dy];
+  if (v === LASER_BLOCK) return null;
+  if (isLaserGate(v)) {
+    const [gx, gy] = DIRS[v - LASER_GATE];
+    return gx === dx && gy === dy ? [dx, dy] : null;
+  }
+  const slash = v === 1 || v === 3 || v === 5; // "/"
+  if (isOneSided(v)) {
+    // which face the beam hits: 0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left
+    const face = slash
+      ? dx === 1 || dy === 1
+        ? 0
+        : 2
+      : dx === 1 || dy === -1
+        ? 3
+        : 1;
+    if (face !== v - 3) return null; // brown side
+  }
+  return slash ? [-dy, -dx] : [dy, dx];
+};
+
+export const traceLaser = (
+  mirrors: number[],
+  size: number,
+  row: number,
+  target: number,
+) => {
   const pts: [number, number][] = [[0, row + 0.5]];
   let x = 0;
   let y = row;
   let dx = 1;
   let dy = 0;
   let hit = false;
-  for (let s = 0; s < size * size * 2; s++) {
-    pts.push([x + 0.5, y + 0.5]);
+  for (let s = 0; s < size * size * 4; s++) {
     const idx = y * size + x;
+    const turn = laserStep(mirrors[idx], dx, dy);
+    if (!turn) {
+      // stopped: a block / gate stops it at the cell's edge, a mirror's back at its centre
+      const centre = isLaserMirror(mirrors[idx]);
+      pts.push(
+        centre ? [x + 0.5, y + 0.5] : [x + 0.5 - dx * 0.5, y + 0.5 - dy * 0.5],
+      );
+      break;
+    }
+    pts.push([x + 0.5, y + 0.5]);
     if (idx === target) {
       hit = true;
       break;
     }
-    const m = mirrors[idx];
-    if (m === 1) [dx, dy] = [-dy, -dx];
-    else if (m === 2) [dx, dy] = [dy, dx];
+    [dx, dy] = turn;
     x += dx;
     y += dy;
     if (x < 0 || y < 0 || x >= size || y >= size) {
@@ -787,76 +1078,97 @@ export const traceLaser = (mirrors: number[], size: number, row: number, target:
   return { pts, hit };
 };
 
-export const generateLaser = (size: number, turns: number, decoys: number): LaserPuzzle => {
-  for (let attempt = 0; attempt < 400; attempt++) {
-    const row = randInt(0, size - 1);
-    const solution: number[] = Array(size * size).fill(0);
-    const used = new Set<number>([row * size]);
-    const turnCells: number[] = [];
-    let x = 0;
-    let y = row;
-    let dx = 1;
-    let dy = 0;
-    let target = -1;
-    let ok = true;
-    for (let t = 0; t <= turns && ok; t++) {
-      let steps = 0;
-      const want = randInt(1, Math.max(1, size - 2));
-      while (steps < want) {
-        const nx = x + dx;
-        const ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= size || ny >= size || used.has(ny * size + nx)) break;
-        x = nx;
-        y = ny;
-        used.add(y * size + x);
-        steps++;
+/**
+ * Tries every orientation of the mirrors the beam meets (mirrors it never reaches don't matter).
+ * Returns the solutions found (each: the state of the mirrors on the beam's way), up to `cap`.
+ */
+export const solveLaser = (p: LaserPuzzle, cap = 2): Map<number, number>[] => {
+  const { size, row, target, mirrors } = p;
+  const solutions: Map<number, number>[] = [];
+  const fixed = new Map<number, number>();
+  const run = (x: number, y: number, dx: number, dy: number, steps: number) => {
+    for (; steps < size * size * 4; steps++) {
+      if (solutions.length >= cap) return;
+      if (x < 0 || y < 0 || x >= size || y >= size) return;
+      const idx = y * size + x;
+      const v = mirrors[idx];
+      if (isLaserMirror(v) && !fixed.has(idx)) {
+        for (const state of mirrorStates(v)) {
+          const turn = laserStep(state, dx, dy);
+          if (!turn) continue;
+          fixed.set(idx, state);
+          if (idx === target) solutions.push(new Map(fixed));
+          else run(x + turn[0], y + turn[1], turn[0], turn[1], steps + 1);
+          fixed.delete(idx);
+          if (solutions.length >= cap) return;
+        }
+        return;
       }
-      if (t === turns) {
-        if (steps < 1) ok = false;
-        else target = y * size + x;
-        break;
+      const turn = laserStep(
+        isLaserMirror(v) ? (fixed.get(idx) as number) : v,
+        dx,
+        dy,
+      );
+      if (!turn) return;
+      if (idx === target) {
+        solutions.push(new Map(fixed));
+        return;
       }
-      if (t > 0 && steps < 1) {
-        ok = false;
-        break;
-      }
-      const opts = shuffle<[number, number]>([
-        [-dy, dx],
-        [dy, -dx],
-      ]).filter(([ex, ey]) => {
-        const nx = x + ex;
-        const ny = y + ey;
-        return nx >= 0 && ny >= 0 && nx < size && ny < size && !used.has(ny * size + nx);
-      });
-      if (!opts.length) {
-        ok = false;
-        break;
-      }
-      const [ex, ey] = opts[0];
-      solution[y * size + x] = ex === -dy && ey === -dx ? 1 : 2;
-      turnCells.push(y * size + x);
-      dx = ex;
-      dy = ey;
+      [dx, dy] = turn;
+      x += dx;
+      y += dy;
     }
-    if (!ok || target < 0) continue;
-    if (!traceLaser(solution, size, row, target).hit) continue; // sanity
-    const mirrors = [...solution];
-    shuffle(range(size * size))
-      .filter((i) => !used.has(i))
-      .slice(0, decoys)
-      .forEach((i) => (mirrors[i] = randInt(1, 2)));
-    turnCells.forEach((i) => {
-      if (Math.random() < 0.6) mirrors[i] = mirrors[i] === 1 ? 2 : 1;
-    });
-    if (traceLaser(mirrors, size, row, target).hit) continue; // must start unsolved
-    return { size, row, mirrors, target, solution };
-  }
-  // fallback (placeholder): one mirror, wrongly oriented
-  const mirrors: number[] = Array(size * size).fill(0);
-  mirrors[0] = 2;
-  const solution = [...mirrors];
-  solution[0] = 1;
-  return { size, row: 0, mirrors, target: size, solution };
+  };
+  run(0, row, 1, 0, 0);
+  return solutions;
+};
+
+/**
+ * Boards (lib/LaserLevels.ts):
+ * "row,target,cells" where cells has one character per cell, row by row: the cell value in
+ * base 12 ("0"-"9", "a" = 10, "b" = 11).
+ */
+export const parseLaser = (board: string): LaserPuzzle => {
+  const [row, target, cells] = board.split(",");
+  return {
+    size: Math.round(Math.sqrt(cells.length)),
+    row: Number(row),
+    target: Number(target),
+    mirrors: [...cells].map((c) => parseInt(c, 12)),
+  };
+};
+
+export const encodeLaser = (p: LaserPuzzle): string =>
+  `${p.row},${p.target},${p.mirrors.map((v) => v.toString(12)).join("")}`;
+
+/**
+ * Mirror top <-> bottom: same puzzle, different look. "/" <-> "\", one-sided mirrors keep
+ * their brown side on the mirrored side, gates up <-> down.
+ */
+export const flipLaser = (p: LaserPuzzle): LaserPuzzle => {
+  const { size } = p;
+  const flipValue = (v: number) => {
+    if (v === 1 || v === 2) return 3 - v;
+    if (isOneSided(v)) return 9 - v; // 3 <-> 6, 4 <-> 5
+    if (v === LASER_GATE || v === LASER_GATE + 2) return 2 * LASER_GATE + 2 - v;
+    return v;
+  };
+  const flipCell = (i: number) =>
+    (size - 1 - Math.floor(i / size)) * size + (i % size);
+  const mirrors: number[] = Array(size * size).fill(LASER_EMPTY);
+  p.mirrors.forEach((v, i) => (mirrors[flipCell(i)] = flipValue(v)));
+  return {
+    size,
+    row: size - 1 - p.row,
+    target: flipCell(p.target),
+    mirrors,
+  };
+};
+
+/** Random board of the list, randomly mirrored top <-> bottom. */
+export const pickLaser = (boards: string[]): LaserPuzzle => {
+  const p = parseLaser(pick(boards));
+  return Math.random() < 0.5 ? flipLaser(p) : p;
 };
 
 // ===========================================================================
@@ -881,7 +1193,11 @@ export interface TangramData {
   solution: number[]; // piece id per board cell
 }
 
-export const generateTangram = (w: number, h: number, size: number): TangramData => {
+export const generateTangram = (
+  w: number,
+  h: number,
+  size: number,
+): TangramData => {
   const N = w * h;
   const id: number[] = Array(N).fill(-1);
   let next = 0;
@@ -890,7 +1206,9 @@ export const generateTangram = (w: number, h: number, size: number): TangramData
     id[start] = next;
     const cells = [start];
     while (cells.length < size) {
-      const frontier = cells.flatMap((c) => neighbors(c, w, h)).filter((n) => id[n] === -1);
+      const frontier = cells
+        .flatMap((c) => neighbors(c, w, h))
+        .filter((n) => id[n] === -1);
       if (!frontier.length) break;
       const n = pick(frontier);
       id[n] = next;
@@ -921,9 +1239,19 @@ export const generateTangram = (w: number, h: number, size: number): TangramData
 
 /** Anchor = the piece's first cell (top-left-most) lands on (ax, ay). */
 export const tangramCells = (cells: Cells, ax: number, ay: number): Cells =>
-  cells.map(([x, y]) => [x - cells[0][0] + ax, y - cells[0][1] + ay] as [number, number]);
+  cells.map(
+    ([x, y]) =>
+      [x - cells[0][0] + ax, y - cells[0][1] + ay] as [number, number],
+  );
 
-export const tangramCanPlace = (board: number[], w: number, h: number, cells: Cells, ax: number, ay: number) =>
+export const tangramCanPlace = (
+  board: number[],
+  w: number,
+  h: number,
+  cells: Cells,
+  ax: number,
+  ay: number,
+) =>
   tangramCells(cells, ax, ay).every(
     ([x, y]) => x >= 0 && y >= 0 && x < w && y < h && board[y * w + x] === -1,
   );
@@ -973,13 +1301,16 @@ export const generateSum10 = (w: number, h: number): Sum10Puzzle => {
         if (x + rw > w || y + rh > h) continue;
         let free = true;
         for (let j = 0; j < rh && free; j++)
-          for (let i = 0; i < rw; i++) if (taken[(y + j) * w + x + i]) free = false;
+          for (let i = 0; i < rw; i++)
+            if (taken[(y + j) * w + x + i]) free = false;
         if (!free) continue;
-        for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) taken[(y + j) * w + x + i] = true;
+        for (let j = 0; j < rh; j++)
+          for (let i = 0; i < rw; i++) taken[(y + j) * w + x + i] = true;
         rects.push({ x, y, w: rw, h: rh });
         if (fill(pos + 1)) return true;
         rects.pop();
-        for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) taken[(y + j) * w + x + i] = false;
+        for (let j = 0; j < rh; j++)
+          for (let i = 0; i < rw; i++) taken[(y + j) * w + x + i] = false;
       }
       return false;
     };
@@ -988,7 +1319,9 @@ export const generateSum10 = (w: number, h: number): Sum10Puzzle => {
     rects.forEach((r) => {
       const digits = shuffle(composition10(r.w * r.h));
       let k = 0;
-      for (let j = 0; j < r.h; j++) for (let i = 0; i < r.w; i++) cells[(r.y + j) * w + r.x + i] = digits[k++];
+      for (let j = 0; j < r.h; j++)
+        for (let i = 0; i < r.w; i++)
+          cells[(r.y + j) * w + r.x + i] = digits[k++];
     });
     return { cells, rects };
   }
@@ -1026,7 +1359,10 @@ export interface EquationPuzzle {
   solution: string[];
 }
 
-export const generateEquation = (count: number, allowed: string[]): EquationPuzzle => {
+export const generateEquation = (
+  count: number,
+  allowed: string[],
+): EquationPuzzle => {
   for (let attempt = 0; attempt < 300; attempt++) {
     const nums = range(count).map(() => randInt(1, 9));
     const solution = range(count - 1).map(() => pick(allowed));
@@ -1036,32 +1372,67 @@ export const generateEquation = (count: number, allowed: string[]): EquationPuzz
     if (evalExpr(nums, start) === target) continue;
     return { nums, start, target, solution };
   }
-  return { nums: [2, 3, 4], start: ["+", "+"], target: 14, solution: ["+", "*"] };
+  return {
+    nums: [2, 3, 4],
+    start: ["+", "+"],
+    target: 14,
+    solution: ["+", "*"],
+  };
 };
 
 // ===========================================================================
-// NEXT IN SEQUENCE
+// SEQUENCE
 // ===========================================================================
 export interface SequencePuzzle {
+  kind: string;
   terms: number[]; // shown
   answer: number;
   options: number[];
 }
 
-const SEQ_KINDS: Record<string, () => number[]> = {
+const PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47];
+
+/**
+ * Every kind returns the shown terms followed by the answer (the last value).
+ * Pools below pick which kinds each level can draw.
+ */
+export const SEQ_KINDS: Record<string, () => number[]> = {
+  // +d
   arith: () => {
     const a = randInt(1, 20);
     const d = randInt(2, 9);
     return range(6).map((i) => a + d * i);
   },
+  // -d
+  arithDown: () => {
+    const d = randInt(2, 9);
+    const a = d * 5 + randInt(1, 20);
+    return range(6).map((i) => a - d * i);
+  },
+  // x2 / x3
   geom: () => {
     const a = randInt(1, 3);
     const r = randInt(2, 3);
     return range(6).map((i) => a * r ** i);
   },
+  // halving
+  geomDown: () => {
+    const a = randInt(1, 3);
+    return range(6).map((i) => a * 2 ** (5 - i));
+  },
   squares: () => {
     const k = randInt(1, 4);
     return range(6).map((i) => (i + k) ** 2);
+  },
+  // n² + c
+  squaresPlus: () => {
+    const k = randInt(1, 4);
+    // subtract only what keeps the first term positive
+    const c =
+      k > 1 && Math.random() < 0.5
+        ? -randInt(1, Math.min(5, k * k - 1))
+        : randInt(1, 5);
+    return range(6).map((i) => (i + k) ** 2 + c);
   },
   cubes: () => {
     const k = randInt(1, 2);
@@ -1072,10 +1443,17 @@ const SEQ_KINDS: Record<string, () => number[]> = {
     for (let i = 2; i < 6; i++) t.push(t[i - 1] + t[i - 2]);
     return t;
   },
+  // each term = sum of the previous three
+  tribonacci: () => {
+    const t = [randInt(1, 2), randInt(1, 2), randInt(1, 3)];
+    for (let i = 3; i < 6; i++) t.push(t[i - 1] + t[i - 2] + t[i - 3]);
+    return t;
+  },
   triangular: () => {
     const k = randInt(1, 3);
     return range(6).map((i) => ((i + k) * (i + k + 1)) / 2);
   },
+  // +a, +b, +a, +b ...
   altadd: () => {
     const a = randInt(1, 5);
     const b = randInt(6, 12);
@@ -1083,56 +1461,150 @@ const SEQ_KINDS: Record<string, () => number[]> = {
     for (let i = 0; i < 5; i++) t.push(t[i] + (i % 2 === 0 ? a : b));
     return t;
   },
+  // +a, -b, +a, -b ...
+  altSub: () => {
+    const a = randInt(5, 9);
+    const b = randInt(1, 4);
+    const t = [randInt(5, 15)];
+    for (let i = 0; i < 5; i++) t.push(t[i] + (i % 2 === 0 ? a : -b));
+    return t;
+  },
+  // x2, +c, x2, +c ...
+  altMul: () => {
+    const c = randInt(1, 5);
+    const t = [randInt(1, 4)];
+    for (let i = 0; i < 5; i++) t.push(i % 2 === 0 ? t[i] * 2 : t[i] + c);
+    return t;
+  },
+  // the step grows by 1 each time (+d, +d+e, +d+2e ...)
   quadratic: () => {
     const c = randInt(1, 6);
     const d = randInt(0, 4);
     const e = randInt(1, 3);
     return range(6).map((i) => c + d * i + (e * i * (i - 1)) / 2);
   },
+  // the step doubles (+d, +2d, +4d ...)
+  doubleDiff: () => {
+    const a = randInt(1, 10);
+    const d = randInt(1, 3);
+    return range(6).map((i) => a + d * (2 ** i - 1));
+  },
+  // x2 + c
   muladd: () => {
-    const m = 2;
     const c = randInt(1, 3);
     const t = [randInt(1, 3)];
-    for (let i = 0; i < 5; i++) t.push(t[i] * m + c);
+    for (let i = 0; i < 5; i++) t.push(t[i] * 2 + c);
     return t;
+  },
+  primes: () => {
+    const s = randInt(0, PRIMES.length - 6);
+    return PRIMES.slice(s, s + 6);
+  },
+  // two sequences woven together: a, b, a+d, b+e, a+2d, b+2e, ?
+  interleave: () => {
+    const a = randInt(1, 10);
+    const b = randInt(20, 30);
+    const d = randInt(2, 6);
+    const e = randInt(2, 6) * (Math.random() < 0.5 ? 1 : -1);
+    return range(7).map((i) =>
+      i % 2 === 0 ? a + d * (i / 2) : b + e * ((i - 1) / 2),
+    );
   },
 };
 
-const SEQ_POOLS: string[][] = [
-  ["arith"],
-  ["arith", "geom"],
-  ["geom", "squares", "altadd"],
-  ["squares", "fib", "triangular", "altadd", "quadratic"],
-  ["fib", "quadratic", "muladd", "cubes", "altadd", "triangular"],
-  ["fib", "quadratic", "muladd", "cubes", "altadd", "triangular"],
+export const SEQ_POOLS: string[][] = [
+  ["arith", "arithDown", "geom"],
+  ["arith", "arithDown", "geom", "geomDown", "squares", "altadd"],
+  [
+    "geom",
+    "geomDown",
+    "squares",
+    "squaresPlus",
+    "altadd",
+    "triangular",
+    "fib",
+    "doubleDiff",
+  ],
+  [
+    "squaresPlus",
+    "fib",
+    "triangular",
+    "altadd",
+    "altSub",
+    "quadratic",
+    "doubleDiff",
+    "primes",
+  ],
+  [
+    "fib",
+    "quadratic",
+    "muladd",
+    "cubes",
+    "altMul",
+    "altSub",
+    "interleave",
+    "primes",
+    "doubleDiff",
+  ],
+  [
+    "quadratic",
+    "muladd",
+    "cubes",
+    "altMul",
+    "interleave",
+    "tribonacci",
+    "squaresPlus",
+    "primes",
+  ],
 ];
 
 export const generateSequence = (level: number): SequencePuzzle => {
   const kind = pick(SEQ_POOLS[Math.min(level, SEQ_POOLS.length - 1)]);
   const all = SEQ_KINDS[kind]();
-  const terms = all.slice(0, 5);
-  const answer = all[5];
-  const spread = Math.max(2, Math.round((answer - all[4]) / 3));
+  const terms = all.slice(0, -1);
+  const answer = all[all.length - 1];
+  const [a, b] = terms.slice(-2);
+  const step = b - a;
+  // tempting wrong answers first: "same step again", off by one step, off by one
+  const tempting = [b + step, answer + step, answer + 1, answer - 1];
+  const spread = Math.max(2, Math.round(Math.abs(answer - b) / 3));
   const options = new Set<number>([answer]);
-  let guard = 0;
-  while (options.size < 4 && guard++ < 50) {
-    const off = randInt(1, 3) * spread * (Math.random() < 0.5 ? -1 : 1);
-    const v = answer + off;
-    if (v > 0) options.add(v);
+  // never offer a number already in the sequence
+  const add = (v: number) => {
+    if (v > 0 && !terms.includes(v)) options.add(v);
+  };
+  for (const v of shuffle(tempting)) {
+    if (options.size >= 3) break;
+    add(v);
   }
-  let extra = 1;
-  while (options.size < 4) options.add(answer + extra++);
-  return { terms, answer, options: shuffle([...options]) };
+  let guard = 0;
+  while (options.size < 4 && guard++ < 50)
+    add(answer + randInt(1, 3) * spread * (Math.random() < 0.5 ? -1 : 1));
+  for (let extra = 1; options.size < 4; extra++) add(answer + extra);
+  return { kind, terms, answer, options: shuffle([...options]) };
 };
 
 // ===========================================================================
 // ODD ONE OUT
 // ===========================================================================
-export const ODD_SHAPES = ["circle", "square", "triangle", "star", "hexagon"];
+export const ODD_SHAPES = [
+  "circle",
+  "square",
+  "triangle",
+  "star",
+  "hexagon",
+  "diamond",
+  "pentagon",
+  "cross",
+];
 export interface OddCell {
   shape: string;
   hue: number;
   rot: number;
+  /** size, 1 = full */
+  scale: number;
+  /** HSL lightness, % */
+  light: number;
 }
 export interface OddRound {
   cells: OddCell[];
@@ -1140,16 +1612,32 @@ export interface OddRound {
   kind: string;
 }
 
-export const generateOdd = (size: number, delta: number, kinds: string[]): OddRound => {
+/**
+ * One tile differs from the rest by `kind`:
+ *  shape, hue (colour), rot (rotation), size or light (shade).
+ * `delta` is how big the difference is (smaller = harder).
+ */
+export const generateOdd = (
+  size: number,
+  delta: number,
+  kinds: string[],
+): OddRound => {
   const kind = pick(kinds);
-  const shapes = kind === "rot" ? ODD_SHAPES.filter((s) => s !== "circle") : ODD_SHAPES;
+  const shapes =
+    kind === "rot" ? ODD_SHAPES.filter((s) => s !== "circle") : ODD_SHAPES;
   const shape = pick(shapes);
-  const hue = rand(360);
-  const base: OddCell = { shape, hue, rot: 0 };
-  let oddCell: OddCell = { ...base };
-  if (kind === "shape") oddCell = { ...base, shape: pick(ODD_SHAPES.filter((s) => s !== shape)) };
-  else if (kind === "hue") oddCell = { ...base, hue: (hue + delta * (Math.random() < 0.5 ? 1 : -1) + 360) % 360 };
-  else oddCell = { ...base, rot: Math.max(12, delta) };
+  const base: OddCell = { shape, hue: rand(360), rot: 0, scale: 1, light: 55 };
+  const sign = Math.random() < 0.5 ? 1 : -1;
+  let oddCell: OddCell;
+  if (kind === "shape")
+    oddCell = { ...base, shape: pick(ODD_SHAPES.filter((s) => s !== shape)) };
+  else if (kind === "hue")
+    oddCell = { ...base, hue: (base.hue + delta * sign + 360) % 360 };
+  else if (kind === "size")
+    oddCell = { ...base, scale: Math.max(0.6, 1 - delta / 150) };
+  else if (kind === "light")
+    oddCell = { ...base, light: 55 + sign * Math.max(5, delta / 2) };
+  else oddCell = { ...base, rot: Math.max(10, delta) * sign };
   const odd = rand(size * size);
   return {
     cells: range(size * size).map((i) => (i === odd ? oddCell : base)),
@@ -1212,47 +1700,82 @@ const LOSHU = [
   [9, 5, 1],
   [4, 3, 8],
 ];
-const DURER = [
-  [16, 3, 2, 13],
-  [5, 10, 11, 8],
-  [9, 6, 7, 12],
-  [4, 15, 14, 1],
-];
 
 const rotateGrid = (g: number[][]): number[][] =>
   g.map((_, r) => g.map((__, c) => g[g.length - 1 - c][r]));
-const flipGrid = (g: number[][]): number[][] => g.map((row) => [...row].reverse());
+const flipGrid = (g: number[][]): number[][] =>
+  g.map((row) => [...row].reverse());
 
+/** Sum of every line of a magic square made of 1 ... n². */
 export const magicConstant = (n: number) => (n * (n * n + 1)) / 2;
 
-export const isMagic = (cells: number[], n: number): boolean => {
-  if (cells.some((c) => c === 0)) return false;
-  if (new Set(cells).size !== n * n) return false;
-  const k = magicConstant(n);
-  for (let i = 0; i < n; i++) {
-    let r = 0;
-    let c = 0;
-    for (let j = 0; j < n; j++) {
-      r += cells[i * n + j];
-      c += cells[j * n + i];
-    }
-    if (r !== k || c !== k) return false;
-  }
-  let d1 = 0;
-  let d2 = 0;
-  for (let i = 0; i < n; i++) {
-    d1 += cells[i * n + i];
-    d2 += cells[i * n + (n - 1 - i)];
-  }
-  return d1 === k && d2 === k;
+/** Sums of every row, column and both diagonals (0 counts as empty). */
+export const magicLines = (cells: number[], n: number) => {
+  const line = (idx: number[]) => ({
+    sum: idx.reduce((s, i) => s + cells[i], 0),
+    full: idx.every((i) => cells[i] !== 0),
+  });
+  return {
+    rows: range(n).map((r) => line(range(n).map((c) => r * n + c))),
+    cols: range(n).map((c) => line(range(n).map((r) => r * n + c))),
+    diag: line(range(n).map((i) => i * n + i)),
+    anti: line(range(n).map((i) => i * n + (n - 1 - i))),
+  };
 };
 
-export const generateMagic = (n: number, givens: number) => {
-  let g = n === 3 ? LOSHU : DURER;
-  for (let r = rand(4); r > 0; r--) g = rotateGrid(g);
-  if (Math.random() < 0.5) g = flipGrid(g);
-  const solution = g.flat();
+export const isMagic = (cells: number[], n: number, target: number) => {
+  if (cells.some((c) => c === 0)) return false;
+  if (new Set(cells).size !== n * n) return false;
+  const { rows, cols, diag, anti } = magicLines(cells, n);
+  return [...rows, ...cols, diag, anti].every((l) => l.sum === target);
+};
+
+/** A random 4x4 magic square of 1 ... 16: one of the 880 families, turned / mirrored at random. */
+export const randomMagic4 = (): number[] => {
+  let g = pick(MAGIC_SQUARES_4)
+    .split("")
+    .map((d) => parseInt(d, 16) + 1);
+  const rows = () => range(4).map((r) => g.slice(r * 4, r * 4 + 4));
+  for (let r = rand(4); r > 0; r--) g = rotateGrid(rows()).flat();
+  if (Math.random() < 0.5) g = flipGrid(rows()).flat();
+  return g;
+};
+
+export interface MagicPuzzle {
+  n: number;
+  /** numbers the player places, sorted */
+  numbers: number[];
+  /** sum of every line */
+  target: number;
+  solution: number[];
+  given: boolean[];
+}
+
+/**
+ * 3x3: the Lo Shu (the only one, up to rotation / mirror) with the numbers
+ * start, start + step, ... start + 8 step, so the target changes too.
+ * 4x4: any of the 7040 squares of 1 ... 16.
+ */
+export const generateMagic = (
+  n: number,
+  givens: number,
+  start = 1,
+  step = 1,
+): MagicPuzzle => {
+  let base: number[];
+  if (n === 3) {
+    let g = LOSHU;
+    for (let r = rand(4); r > 0; r--) g = rotateGrid(g);
+    if (Math.random() < 0.5) g = flipGrid(g);
+    base = g.flat();
+  } else base = randomMagic4();
+  const solution = base.map((v) => start + step * (v - 1));
   const reveal = new Set(shuffle(range(n * n)).slice(0, givens));
-  const given = solution.map((_, i) => reveal.has(i));
-  return { solution, given };
+  return {
+    n,
+    numbers: [...solution].sort((a, b) => a - b),
+    target: solution.slice(0, n).reduce((s, v) => s + v, 0),
+    solution,
+    given: solution.map((_, i) => reveal.has(i)),
+  };
 };

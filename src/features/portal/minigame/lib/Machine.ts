@@ -459,6 +459,7 @@ export const portalMachine = createMachine<Context, PortalEvent, PortalState>({
           }),
         },
         USE_RESET: {
+          cond: (context: Context) => context.resetAttempts > 0,
           actions: assign({
             resetAttempts: (context: Context) => {
               return context.resetAttempts - 1;

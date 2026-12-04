@@ -59,6 +59,12 @@ export class SantaSleigh extends Phaser.GameObjects.Sprite {
   }
 
   private spriteAnim() {
+    // Animations are global to the game: create once, reuse after a scene restart
+    if (this.scene.anims.exists("sleigh_fly")) {
+      this.play("sleigh_fly");
+      return;
+    }
+
     this.scene.anims.create({
       key: "sleigh_fly",
       frames: this.scene.anims.generateFrameNumbers("santa_sleigh", {

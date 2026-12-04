@@ -1,4 +1,4 @@
-import React, { useContext } from "react";
+import React, { useContext, useEffect } from "react";
 import { useSelector } from "@xstate/react";
 
 import { PortalContext } from "../../lib/PortalProvider";
@@ -24,10 +24,15 @@ export const Timer: React.FC = () => {
     ? GAME_SECONDS
     : Math.max(endAt - (revivePausedAt ?? now), 0) / 1000;
 
-  if (secondsLeft <= 0) {
-    portalService.send("GAME_OVER");
-    return <></>;
-  }
+  const isTimeUp = secondsLeft <= 0;
+
+  // Side effect outside render. The Timer can be mounted twice (HUD + puzzle bar);
+  // the second GAME_OVER is ignored because the machine has already left "playing".
+  useEffect(() => {
+    if (isTimeUp) portalService.send("GAME_OVER");
+  }, [isTimeUp, portalService]);
+
+  if (isTimeUp) return null;
 
   return (
     <>

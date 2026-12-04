@@ -1,25 +1,46 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Button } from "components/ui/Button";
+import { SUNNYSIDE } from "assets/sunnyside";
 import { PORTAL_SOUNDS } from "../../constants";
 import {
-  DIRS,
+  ICE_ARROW,
+  ICE_ROCK,
   type IcePuzzle as IceData,
-  generateIce,
-  iceSlide,
+  icePath,
+  isIceArrow,
+  pickIce,
 } from "../../lib/PuzzleLogic";
-import { ICE, levelOf } from "../../lib/PuzzleConfig";
+import { ICE_LEVELS } from "../../lib/IceLevels";
+import { levelOf } from "../../lib/PuzzleConfig";
 import {
   BOARD_SIZE,
   PuzzleFrame,
   type PuzzleProps,
   useFinish,
+  usePuzzleKeys,
 } from "./PuzzleFrame";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
-import { isTouchDevice } from "features/world/lib/device";
 import snowman from "public/world/portal/images/SudokuSnowman.webp";
 import present from "public/world/portal/images/SudokuPresent.webp";
 import tree from "public/world/portal/images/SudokuTree.webp";
-import { PuzzleControls } from "../hud/PuzzleControl";
+
+const ARROW_ICONS = [
+  SUNNYSIDE.icons.arrow_up,
+  SUNNYSIDE.icons.arrow_right,
+  SUNNYSIDE.icons.arrow_down,
+  SUNNYSIDE.icons.arrow_left,
+];
+
+/** Slide speed of the snowman, ms per cell. */
+const CELL_MS = 45;
+/** A swipe longer than this share of a cell is a move. */
+const SWIPE = 0.5;
+
+/** The last slide, to animate: the cells it went through, starting where it began. */
+interface Slide {
+  id: number;
+  cells: number[];
+}
 
 export const IcePuzzle: React.FC<PuzzleProps> = ({
   onComplete,
@@ -28,41 +49,105 @@ export const IcePuzzle: React.FC<PuzzleProps> = ({
   onReset,
 }) => {
   const { t } = useAppTranslation();
-  const { size, rocks, min, max } = ICE[levelOf(difficulty)];
-  const [puzzle] = useState<IceData>(() => generateIce(size, rocks, min, max));
+  // Random board of the level, randomly rotated / mirrored
+  const [puzzle] = useState<IceData>(() =>
+    pickIce(ICE_LEVELS[levelOf(difficulty)]),
+  );
+  const { size, cells } = puzzle;
   const [pos, setPos] = useState(puzzle.start);
-  const [moves, setMoves] = useState(0);
+  const [history, setHistory] = useState<number[]>([]);
+  const [slide, setSlide] = useState<Slide | null>(null);
+  // Latest position for event handlers: keys / swipes can come before React re-renders
+  const current = useRef(puzzle.start);
+  const swipe = useRef<{ id: number; x: number; y: number } | null>(null);
+  const board = useRef<HTMLDivElement>(null);
+  const player = useRef<HTMLDivElement>(null);
   const finish = useFinish(onComplete);
   const solved = pos === puzzle.goal;
-  const initialPlayer = puzzle.start;
+
+  const cellPos = (i: number) => ({
+    left: `${((i % size) / size) * 100}%`,
+    top: `${(Math.floor(i / size) / size) * 100}%`,
+  });
+
+  // Slide animation: through every corner (arrow) to the cell where the snowman stopped
+  useEffect(() => {
+    const el = player.current;
+    if (!slide || !el || slide.cells.length < 2) return;
+    const last = slide.cells.length - 1;
+    const frames = slide.cells
+      .map((c, k) => ({ c, k }))
+      .filter(({ c, k }) => k === 0 || k === last || isIceArrow(cells[c]))
+      .map(({ c, k }) => ({ ...cellPos(c), offset: k / last }));
+    const anim = el.animate(frames, {
+      duration: CELL_MS * last,
+      easing: "linear",
+    });
+    return () => anim.cancel();
+    // cellPos / cells never change during a puzzle
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slide]);
+
+  const moveTo = (next: number, nextHistory: number[], path: number[]) => {
+    current.current = next;
+    setPos(next);
+    setHistory(nextHistory);
+    setSlide((s) => ({ id: (s?.id ?? 0) + 1, cells: path }));
+  };
 
   const go = (dir: number) => {
-    if (solved) return;
-    const next = iceSlide(puzzle.rocks, size, puzzle.goal, pos, DIRS[dir]);
-    if (next === pos) return;
+    const from = current.current;
+    if (from === puzzle.goal) return;
+    const path = icePath(puzzle, from, dir);
+    if (!path || !path.length) return;
+    const next = path[path.length - 1];
     PORTAL_SOUNDS.click.play();
-    setPos(next);
-    setMoves((m) => m + 1);
+    moveTo(next, [...history, from], [from, ...path]);
     if (next === puzzle.goal) finish();
   };
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const dir = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 }[
-        e.key
-      ];
-      if (dir === undefined) return;
-      e.preventDefault();
-      go(dir);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [pos, solved]);
-
-  const restart = () => {
-    setPos(puzzle.start);
-    setMoves(0);
+  const undo = () => {
+    if (solved || !history.length) return;
+    moveTo(history[history.length - 1], history.slice(0, -1), []);
   };
+  const restart = () => {
+    if (solved || !history.length) return;
+    moveTo(puzzle.start, [], []);
+  };
+  const canUndo = !solved && history.length > 0;
+  // PC: arrows / WASD, Z = undo, R = restart
+  usePuzzleKeys({ move: go, undo, restart });
+
+  // Mobile: swipe on the board (touch / pen only, the mouse keeps the keyboard controls)
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "mouse" || solved) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    swipe.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  };
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const s = swipe.current;
+    if (!s || s.id !== e.pointerId || !board.current) return;
+    const dx = e.clientX - s.x;
+    const dy = e.clientY - s.y;
+    const min = (board.current.clientWidth / size) * SWIPE;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < min) return;
+    if (Math.abs(dx) > Math.abs(dy)) go(dx > 0 ? 1 : 3);
+    else go(dy > 0 ? 2 : 0);
+    // keep swiping (without lifting the finger) for another move
+    swipe.current = { ...s, x: e.clientX, y: e.clientY };
+  };
+  const onPointerUp = () => {
+    swipe.current = null;
+  };
+
+  const img = (src: string, pixel = false) => (
+    <img
+      src={src}
+      className="w-[60%] h-[60%] object-contain pointer-events-none"
+      style={pixel ? { imageRendering: "pixelated" } : undefined}
+      draggable={false}
+    />
+  );
 
   return (
     <PuzzleFrame
@@ -71,48 +156,67 @@ export const IcePuzzle: React.FC<PuzzleProps> = ({
       difficulty={difficulty}
       onReset={onReset}
       footer={
-        <div className="flex flex-col items-center justify-center gap-3">
-          <PuzzleControls go={go} />
-          <Button onClick={restart} className={isTouchDevice() ? "w-full" : ""}>
+        <div className="grid grid-cols-2 gap-2" style={{ width: BOARD_SIZE }}>
+          <Button onClick={undo} disabled={!canUndo}>
+            {t("minigame.undo")}
+          </Button>
+          <Button onClick={restart} disabled={!canUndo}>
             {t("minigame.restart")}
           </Button>
         </div>
       }
     >
       <div
-        className="grid gap-[2px] bg-[#8ecbea] p-[2px] rounded"
-        style={{
-          width: BOARD_SIZE,
-          height: BOARD_SIZE,
-          gridTemplateColumns: `repeat(${size}, 1fr)`,
-          gridTemplateRows: `repeat(${size}, minmax(0, 1fr))`,
-        }}
+        className="bg-[#8ecbea] p-[2px] rounded"
+        style={{ width: BOARD_SIZE, height: BOARD_SIZE }}
       >
-        {Array.from({ length: size * size }, (_, i) => (
+        <div
+          ref={board}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          className="relative grid gap-[2px] w-full h-full select-none"
+          style={{
+            touchAction: "none",
+            gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))`,
+            gridTemplateRows: `repeat(${size}, minmax(0, 1fr))`,
+          }}
+        >
+          {cells.map((v, i) => (
+            <div
+              key={i}
+              className="flex items-center justify-center"
+              style={{
+                background:
+                  v === ICE_ROCK
+                    ? "#5a6988"
+                    : i === puzzle.start
+                      ? "#b8e6b5"
+                      : "#e8f6ff",
+              }}
+            >
+              {v === ICE_ROCK && img(tree)}
+              {isIceArrow(v) && img(ARROW_ICONS[v - ICE_ARROW], true)}
+              {i === puzzle.goal && img(present)}
+            </div>
+          ))}
           <div
-            key={i}
-            className="flex items-center justify-center text-[min(5vw,1.6rem)] leading-none"
+            ref={player}
+            className="absolute flex items-center justify-center pointer-events-none"
             style={{
-              background: puzzle.rocks[i]
-                ? "#5a6988"
-                : i === initialPlayer
-                  ? "#b8e6b5"
-                  : "#e8f6ff",
+              ...cellPos(pos),
+              width: `${100 / size}%`,
+              height: `${100 / size}%`,
             }}
           >
-            {i === pos ? (
-              <img src={snowman} className="w-[28px] h-[28px] object-contain" />
-            ) : i === puzzle.goal ? (
-              <img src={present} className="w-[28px] h-[28px] object-contain" />
-            ) : puzzle.rocks[i] ? (
-              <img src={tree} className="w-[28px] h-[28px] object-contain" />
-            ) : (
-              ""
-            )}
+            {img(snowman)}
           </div>
-        ))}
+        </div>
       </div>
-      <span className="text-[18px] md:text-xs mr-auto">{moves}</span>
+      <span className="text-xs md:text-sm">
+        {t("minigame.movesCount", { moves: history.length })}
+      </span>
     </PuzzleFrame>
   );
 };

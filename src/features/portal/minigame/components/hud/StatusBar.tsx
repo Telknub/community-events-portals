@@ -33,13 +33,9 @@ export const StatusBar: React.FC<Props> = ({
   const resetAttempts = useSelector(portalService, _resetAttempts);
   const freePlay = useContext(FreePlayContext);
 
-  // Free play: separate mode - no global timer, no lives, no reset attempts, no puzzle time limit.
+  // Free play: separate mode - no timer at all, no lives, no reset attempts, no puzzle time limit.
   // Shows the real (submitted) score instead.
   if (freePlay) {
-    const mm = Math.floor(freePlay.elapsed / 60)
-      .toString()
-      .padStart(2, "0");
-    const ss = (freePlay.elapsed % 60).toString().padStart(2, "0");
     return (
       <div className="flex flex-row w-full flex-wrap items-center justify-center">
         <div className="flex flex-row w-full justify-between px-3 pt-6 md:px-6 bg-[#265c42] rounded-t-[2.5rem] pb-2">
@@ -48,10 +44,6 @@ export const StatusBar: React.FC<Props> = ({
             <ScoreLabel />
           </div>
           <div className="flex flex-row gap-1 md:gap-3 items-center">
-            <Label icon={SUNNYSIDE.icons.timer} type="vibrant">
-              <span className="text-xs md:text-[2.5rem]">{`${mm}:${ss}`}</span>
-            </Label>
-            {/* TODO: i18n */}
             <Button onClick={onReset}>{t("minigame.new")}</Button>
             <Button onClick={freePlay.onMenu}>{t("minigame.menu")}</Button>
           </div>
@@ -81,7 +73,7 @@ export const StatusBar: React.FC<Props> = ({
                 <img
                   className="w-[2rem] md:w-[2.5rem] pt-[5px]"
                   src={resetBtn}
-                  alt="reset button"
+                  alt={t("minigame.resetButton")}
                 />
                 {/* Static - reset counter */}
                 <span className="text-xs md:text-[2.5rem] pl-2">

@@ -1,6 +1,10 @@
 import { translate as t } from "lib/i18n/translate";
 import { SUNNYSIDE } from "assets/sunnyside";
-import { NEW_PUZZLE_TYPES, PUZZLE_TEXTS } from "../lib/PuzzleConfig";
+import {
+  NEW_PUZZLE_TYPES,
+  PUZZLE_HINT_KEYS,
+  PUZZLE_TITLE_KEYS,
+} from "../lib/PuzzleConfig";
 
 import lighthouse from "public/world/portal/images/lighthouse.png";
 import point from "public/world/portal/images/point.png";
@@ -91,10 +95,13 @@ export const PUZZLE_TABLE: {
     image: slidingGif,
     description: t("minigame.puzzle5"),
   },
-  // PLACEHOLDER rows for the new puzzles. TODO: real gif + i18n key ("minigame.puzzleN")
+  // PLACEHOLDER image for the new puzzles. TODO: real gif
   ...NEW_PUZZLE_TYPES.map((name) => ({
     image: point,
-    description: `${PUZZLE_TEXTS[name].title}: ${PUZZLE_TEXTS[name].hint}`,
+    description: t("minigame.puzzle.guideDescription", {
+      title: t(PUZZLE_TITLE_KEYS[name]),
+      hint: t(PUZZLE_HINT_KEYS[name]),
+    }),
     width: 40,
   })),
 ];

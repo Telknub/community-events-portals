@@ -2,14 +2,17 @@ import React, { useContext, useEffect, useRef, useState } from "react";
 import { Button } from "components/ui/Button";
 import { Label } from "components/ui/Label";
 import { Panel } from "components/ui/Panel";
+import { SUNNYSIDE } from "assets/sunnyside";
+import { useAppTranslation } from "lib/i18n/useAppTranslations";
 
-import type { PuzzleDifficulty } from "../../Types";
+import type { PuzzleDifficulty, PuzzleName } from "../../Types";
+import { PUZZLE_TYPES } from "../../constants";
 import { PortalContext } from "../../lib/PortalProvider";
 import { FreePlayContext } from "../../lib/FreePlayContext";
 import {
   LEVELS,
-  PUZZLE_TEXTS,
-  difficultyName,
+  PUZZLE_TITLE_KEYS,
+  difficultyNameKey,
   difficultyPoints,
 } from "../../lib/PuzzleConfig";
 import { PUZZLE_COMPONENTS } from "../interactables/PuzzleRegistry";
@@ -22,21 +25,13 @@ import { ScoreLabel } from "../hud/ScoreLabel";
  *  - entering it consumes an attempt;
  *  - the first completion of each puzzle + difficulty sends GAIN_POINTS (1 point for easy ...
  *    6 for insane, see DIFFICULTY_POINTS); repeating a completed level gives no points;
+ *  - each puzzle unlocks its difficulties in order: a difficulty opens once the previous one
+ *    of the SAME puzzle was completed in this attempt (easy is always open);
  *  - "End game" sends END_GAME_EARLY: the machine submits the score and shows winner / loser.
  *
  * "Completed" progress lives in this component, so it lasts for the current attempt.
- * TODO: move the texts below to i18n.
  */
 
-const ORIGINAL_TITLES: Record<string, string> = {
-  sudoku: "Sudoku",
-  sliding: "Sliding",
-  jigsaw: "Jigsaw",
-  pipe: "Pipes",
-  nonogram: "Nonogram",
-};
-const titleOf = (name: string) =>
-  PUZZLE_TEXTS[name]?.title ?? ORIGINAL_TITLES[name] ?? name;
 const fmt = (s: number) =>
   `${Math.floor(s / 60)
     .toString()
@@ -73,8 +68,9 @@ const Marked: React.FC<{
 
 export const FreePlay: React.FC = () => {
   const { portalService } = useContext(PortalContext);
+  const { t } = useAppTranslation();
 
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<PuzzleName | null>(null);
   const [difficulty, setDifficulty] = useState<string>("easy");
   const [round, setRound] = useState(0); // changes the key -> brand new board
   const [elapsed, setElapsed] = useState(0);
@@ -83,6 +79,12 @@ export const FreePlay: React.FC = () => {
   const [done, setDone] = useState<Record<string, boolean>>({});
   const [confirmEnd, setConfirmEnd] = useState(false);
   const counted = useRef(false); // a board is only handled once
+
+  /** Easy is always open; any other difficulty needs the previous one of the same puzzle. */
+  const isUnlocked = (puzzle: string, level: string) => {
+    const index = LEVELS.indexOf(level);
+    return index <= 0 || !!done[doneKey(puzzle, LEVELS[index - 1])];
+  };
 
   useEffect(() => {
     if (!selected || solved) return;
@@ -96,7 +98,8 @@ export const FreePlay: React.FC = () => {
     setElapsed(0);
     setSolved(false);
   };
-  const play = (name: string) => {
+  const play = (name: PuzzleName) => {
+    if (!isUnlocked(name, difficulty)) return;
     setSelected(name);
     newRound();
   };
@@ -134,7 +137,7 @@ export const FreePlay: React.FC = () => {
   if (Current && selected) {
     const next = nextLevelOf(difficulty);
     return (
-      <FreePlayContext.Provider value={{ elapsed, onMenu: toMenu }}>
+      <FreePlayContext.Provider value={{ onMenu: toMenu }}>
         <div style={{ position: "fixed", inset: 0, zIndex: 1100 }}>
           <Current
             key={`${selected}-${difficulty}-${round}`}
@@ -151,8 +154,11 @@ export const FreePlay: React.FC = () => {
             >
               <Label type="success">
                 {gained > 0
-                  ? `Solved in ${fmt(elapsed)}! +${gained}`
-                  : `Solved in ${fmt(elapsed)} (already completed)`}
+                  ? t("minigame.freePlay.solved", {
+                      time: fmt(elapsed),
+                      points: gained,
+                    })
+                  : t("minigame.freePlay.solvedRepeat", { time: fmt(elapsed) })}
               </Label>
               <div className="flex flex-row gap-3 items-stretch">
                 <div className="flex flex-col gap-1">
@@ -161,11 +167,11 @@ export const FreePlay: React.FC = () => {
                       className="text-xs py-0 whitespace-nowrap"
                       onClick={newRound}
                     >
-                      Play again
+                      {t("minigame.freePlay.playAgain")}
                     </Button>
                   </Marked>
                   <Button className="whitespace-nowrap" onClick={toMenu}>
-                    Menu
+                    {t("minigame.menu")}
                   </Button>
                 </div>
                 <Marked
@@ -177,8 +183,8 @@ export const FreePlay: React.FC = () => {
                     onClick={nextLevel}
                   >
                     <div className="flex flex-col items-center leading-tight">
-                      <span>Next level</span>
-                      <span>{difficultyName(next)}</span>
+                      <span>{t("minigame.freePlay.nextLevel")}</span>
+                      <span>{t(difficultyNameKey(next))}</span>
                     </div>
                   </Button>
                 </Marked>
@@ -204,17 +210,14 @@ export const FreePlay: React.FC = () => {
         <Panel>
           <div className="flex flex-col gap-2 p-1">
             <div className="flex flex-row flex-wrap gap-1">
-              <Label type="default">Free play</Label>
+              <Label type="default">{t("minigame.freePlay.title")}</Label>
               <ScoreLabel />
             </div>
             <span className="text-xs">
-              Pick any puzzle. The first time you complete a puzzle at a
-              difficulty you earn points (Easy 1, Medium 2, Hard 3, Expert 4,
-              Master 5, Insane 6). Green marker = completed, red = not yet.
-              Ending the game submits your score.
+              {t("minigame.freePlay.description")}
             </span>
 
-            <span className="text-xs">Difficulty</span>
+            <span className="text-xs">{t("minigame.difficulty")}</span>
             <div className="flex flex-row flex-wrap gap-1">
               {LEVELS.map((l) => (
                 <div
@@ -225,34 +228,58 @@ export const FreePlay: React.FC = () => {
                   }}
                 >
                   <Button onClick={() => setDifficulty(l)}>
-                    {difficultyName(l)}
+                    {t(difficultyNameKey(l))}
                   </Button>
                 </div>
               ))}
             </div>
 
-            <span className="text-xs">Puzzle</span>
+            <span className="text-xs">{t("minigame.puzzle")}</span>
             <div
               className="grid grid-cols-2 gap-2 overflow-y-auto p-1"
               style={{ maxHeight: "34vh" }}
             >
-              {Object.keys(PUZZLE_COMPONENTS).map((name) => (
-                <Marked key={name} done={!!done[doneKey(name, difficulty)]}>
-                  <Button onClick={() => play(name)}>{titleOf(name)}</Button>
-                </Marked>
-              ))}
+              {PUZZLE_TYPES.map((name) => {
+                const locked = !isUnlocked(name, difficulty);
+                return (
+                  <Marked key={name} done={!!done[doneKey(name, difficulty)]}>
+                    {/* Locked: darker button, no click, lock icon on top */}
+                    <div
+                      className={
+                        locked ? "brightness-75 pointer-events-none" : ""
+                      }
+                    >
+                      <Button onClick={() => play(name)}>
+                        {t(PUZZLE_TITLE_KEYS[name])}
+                      </Button>
+                    </div>
+                    {locked && (
+                      <img
+                        src={SUNNYSIDE.icons.lock}
+                        alt={t("minigame.freePlay.locked")}
+                        className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-6 pointer-events-none"
+                        style={{ imageRendering: "pixelated", zIndex: 3 }}
+                      />
+                    )}
+                  </Marked>
+                );
+              })}
             </div>
 
             <div className="flex flex-row gap-1 mt-1">
               {!confirmEnd ? (
-                <Button onClick={() => setConfirmEnd(true)}>End game</Button>
+                <Button onClick={() => setConfirmEnd(true)}>
+                  {t("minigame.endGame")}
+                </Button>
               ) : (
                 <>
                   <span className="text-xs self-center">
-                    End the attempt and submit your score?
+                    {t("minigame.freePlay.endConfirmation")}
                   </span>
-                  <Button onClick={endGame}>Yes</Button>
-                  <Button onClick={() => setConfirmEnd(false)}>No</Button>
+                  <Button onClick={endGame}>{t("yes")}</Button>
+                  <Button onClick={() => setConfirmEnd(false)}>
+                    {t("no")}
+                  </Button>
                 </>
               )}
             </div>

@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Modal } from "components/ui/Modal";
-import { Puzzle } from "./Puzzle";
-import type { PuzzleName } from "../../Types";
+import { Puzzle, type PuzzleModalData } from "./Puzzle";
 
 type InteractableName = "puzzle" | "difficulty-message" | undefined;
 
@@ -29,9 +28,10 @@ export const interactableModalManager = new InteractableModalManager();
 
 export const InteractableModals = () => {
   const [interactable, setInteractable] = useState<InteractableName>();
-  const [data, setData] = useState<{ id: number; puzzleType: PuzzleName }>({
+  const [data, setData] = useState<PuzzleModalData>({
     id: 0,
     puzzleType: "sudoku",
+    difficulty: "easy",
   });
 
   useEffect(() => {

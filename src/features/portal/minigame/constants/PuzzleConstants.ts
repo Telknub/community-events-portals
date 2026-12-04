@@ -39,8 +39,7 @@ export const PUZZLE_TYPES = [
   "pipe",
   "nonogram",
   ...NEW_PUZZLE_TYPES,
-];
-export const MAX_PUZZLES = 5;
+] as const;
 export const PUZZLE_TIMES: Record<PuzzleName, Record<string, number>> = {
   sudoku: {
     easy: 60,
@@ -72,21 +71,29 @@ export const PUZZLE_TIMES: Record<PuzzleName, Record<string, number>> = {
 };
 
 // Puzzle config
-export const POWER_DISPLAY_POINT_ID = 3;
 export const RESET_ATTEMPTS = 3;
+// The puzzle timer ticks (sound) only during its last seconds
+export const PUZZLE_TICK_SECONDS = 10;
 export const VICTORY_TEXT = {
   Sudoku: "You've uncovered the Owl's secret!",
   SlidingPuzzle: "The Owl watches, puzzle complete!",
 };
 export const PUZZLE_IMGS = [img1, img2, img3, img4];
-export const NEXT_DIFFICULTY_PUZZLE = {
-  easy: "medium",
-  medium: "hard 1",
-  "hard 1": "hard 2",
-  "hard 2": "hard 3",
-  "hard 3": "hard 4",
-  "hard 4": "hard 4",
-};
+
+// Ranked mode: difficulty of the Nth puzzle of a run (index 0 = 1st puzzle).
+// Every puzzle after the last entry keeps the last difficulty.
+export const DIFFICULTY_CURVE: PuzzleDifficulty[] = [
+  "easy",
+  "medium",
+  "hard 1",
+  "hard 2",
+  "hard 3",
+  "hard 4",
+];
+export const getPuzzleDifficulty = (puzzleIndex: number): PuzzleDifficulty =>
+  DIFFICULTY_CURVE[
+    Math.min(Math.max(0, puzzleIndex), DIFFICULTY_CURVE.length - 1)
+  ];
 
 // Jigsaw puzzle
 export const JIGSAW_PUZZLE_DIFFICULTY = {

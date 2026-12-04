@@ -1,5 +1,6 @@
 import type React from "react";
 import type { PuzzleProps } from "./PuzzleFrame";
+import type { PuzzleName } from "../../Types";
 
 // Original puzzles
 import { SudokuPuzzle } from "./SudokuPuzzle";
@@ -24,7 +25,7 @@ import { MagicSquarePuzzle } from "./MagicSquarePuzzle";
  * Handy for the free-play mode: Object.keys(PUZZLE_COMPONENTS) is the puzzle menu.
  * Render with `key={`${type}-${difficulty}`}` so a difficulty change regenerates the board.
  */
-export const PUZZLE_COMPONENTS: Record<string, React.FC<PuzzleProps>> = {
+export const PUZZLE_COMPONENTS: Record<PuzzleName, React.FC<PuzzleProps>> = {
   sudoku: SudokuPuzzle,
   sliding: SlidingPuzzle,
   jigsaw: JigsawPuzzle,
