@@ -346,8 +346,12 @@ export const PUZZLE_TITLE_KEYS: Record<string, TranslationKeys> = {
   magicsquare: "minigame.puzzle.magicsquare.title",
 };
 
-/** One-line hint shown under the title of the new puzzles (PuzzleFrame). */
-export const PUZZLE_HINT_KEYS: Record<NewPuzzleName, TranslationKeys> = {
+/** Puzzles drawn with PuzzleFrame: the new ones plus the reworked Nonogram. */
+export type FramePuzzleName = NewPuzzleName | "nonogram";
+
+/** One-line hint shown under the title of the puzzles drawn with PuzzleFrame. */
+export const PUZZLE_HINT_KEYS: Record<FramePuzzleName, TranslationKeys> = {
+  nonogram: "minigame.puzzle.nonogram.hint",
   unblock: "minigame.puzzle.unblock.hint",
   ice: "minigame.puzzle.ice.hint",
   sokoban: "minigame.puzzle.sokoban.hint",

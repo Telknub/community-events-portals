@@ -8,7 +8,7 @@ import type { PuzzleDifficulty } from "../../Types";
 import {
   PUZZLE_HINT_KEYS,
   PUZZLE_TITLE_KEYS,
-  type NewPuzzleName,
+  type FramePuzzleName,
 } from "../../lib/PuzzleConfig";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 
@@ -160,7 +160,7 @@ export const useGridPointer = (
   cols: number,
   rows: number,
   h: {
-    down?: (i: number) => void;
+    down?: (i: number, e: React.PointerEvent<HTMLDivElement>) => void;
     move?: (i: number) => void;
     up?: () => void;
   },
@@ -194,7 +194,7 @@ export const useGridPointer = (
       dragging.current = true;
       last.current = i;
       e.currentTarget.setPointerCapture?.(e.pointerId);
-      h.down?.(i);
+      h.down?.(i, e);
     },
     onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
       if (!dragging.current) return;
@@ -210,7 +210,7 @@ export const useGridPointer = (
 
 interface FrameProps {
   /** puzzle name: key in PUZZLE_TITLE_KEYS / PUZZLE_HINT_KEYS */
-  name: NewPuzzleName;
+  name: FramePuzzleName;
   seconds: number;
   difficulty: PuzzleDifficulty;
   onReset: () => void;

@@ -2,8 +2,12 @@ import type { PuzzleDifficulty, PuzzleName, pattern } from "../Types";
 import { getRepeatedLevels } from "../lib/LevelUtils";
 import { NEW_PUZZLE_TIMES, NEW_PUZZLE_TYPES } from "../lib/PuzzleConfig";
 import {
-  NONOGRAM_PATTERNS_EASY,
-  NONOGRAM_PATTERNS_HARD,
+  NONOGRAM_5_EASY,
+  NONOGRAM_5_HARD,
+  NONOGRAM_6_EASY,
+  NONOGRAM_6_HARD,
+  NONOGRAM_7_EASY,
+  NONOGRAM_7_HARD,
 } from "./NonogramConstants";
 
 import img1 from "public/world/portal/images/img1.webp";
@@ -40,31 +44,47 @@ export const PUZZLE_TYPES = [
   "nonogram",
   ...NEW_PUZZLE_TYPES,
 ] as const;
+// Seconds per level
 export const PUZZLE_TIMES: Record<PuzzleName, Record<string, number>> = {
   sudoku: {
     easy: 60,
-    medium: 45,
-    ...getRepeatedLevels("hard", 45, 4, 10),
+    medium: 50,
+    "hard 1": 50,
+    "hard 2": 45,
+    "hard 3": 45,
+    "hard 4": 45,
   },
   sliding: {
     easy: 60,
-    medium: 45,
-    ...getRepeatedLevels("hard", 45, 4, 10),
+    medium: 55,
+    "hard 1": 55,
+    "hard 2": 50,
+    "hard 3": 50,
+    "hard 4": 50,
   },
   jigsaw: {
     easy: 60,
-    medium: 45,
-    ...getRepeatedLevels("hard", 45, 4, 10),
+    medium: 55,
+    "hard 1": 55,
+    "hard 2": 55,
+    "hard 3": 50,
+    "hard 4": 50,
   },
   pipe: {
     easy: 60,
-    medium: 45,
-    ...getRepeatedLevels("hard", 45, 4, 10),
+    medium: 55,
+    "hard 1": 65,
+    "hard 2": 60,
+    "hard 3": 75,
+    "hard 4": 70,
   },
   nonogram: {
-    easy: 60,
-    medium: 45,
-    ...getRepeatedLevels("hard", 45, 4, 10),
+    easy: 50,
+    medium: 50,
+    "hard 1": 60,
+    "hard 2": 60,
+    "hard 3": 75,
+    "hard 4": 75,
   },
   // New puzzles: per-puzzle times live in lib/PuzzleConfig.ts
   ...NEW_PUZZLE_TIMES,
@@ -95,37 +115,45 @@ export const getPuzzleDifficulty = (puzzleIndex: number): PuzzleDifficulty =>
     Math.min(Math.max(0, puzzleIndex), DIFFICULTY_CURVE.length - 1)
   ];
 
-// Jigsaw puzzle
+// Jigsaw puzzle: pieces already in place (16 in total) -> 8, 6, 4, 3, 2, 1
 export const JIGSAW_PUZZLE_DIFFICULTY = {
   easy: 8,
-  medium: 4,
-  ...getRepeatedLevels("hard", 2, 4),
+  medium: 6,
+  ...getRepeatedLevels("hard", 4, 4, 1),
 } as Record<PuzzleDifficulty, number>;
 
-// Pipe puzzle
+// Pipe puzzle: grid side -> 5, 5, 6, 6, 7, 7
 export const PIPE_PUZZLE_DIFFICULTY = {
   easy: 5,
-  medium: 6,
-  ...getRepeatedLevels("hard", 7, 4),
+  medium: 5,
+  "hard 1": 6,
+  "hard 2": 6,
+  "hard 3": 7,
+  "hard 4": 7,
 } as Record<PuzzleDifficulty, number>;
 
-// Sudoku puzzle
+// Sudoku puzzle: empty cells (of 16) -> 4, 5, 6, 7, 8, 9
 export const SUDOKU_DIFFICULTY = {
   easy: 4,
   medium: 5,
-  ...getRepeatedLevels("hard", 6, 4),
+  ...getRepeatedLevels("hard", 6, 4, 0, 1),
 } as Record<PuzzleDifficulty, number>;
 
-// Sliding Puzzle
+// Sliding Puzzle: shuffle moves -> 4, 6, 8, 9, 10, 11
+// Keep it at 11 or less: the shuffle never repeats a position and the shortest loop on a 3x3
+// board is 12 moves, so from 12 on it can get stuck forever.
 export const SLIDING_PUZZLE_DIFFICULTY = {
   easy: 4,
   medium: 6,
-  ...getRepeatedLevels("hard", 8, 4),
+  ...getRepeatedLevels("hard", 8, 4, 0, 1),
 } as Record<PuzzleDifficulty, number>;
 
-// Nonogram puzzle
+// Nonogram puzzle: picture size -> 5, 5, 6, 6, 7, 7 (the easier pictures of each size first)
 export const NONOGRAM_PUZZLE_DIFFICULTY = {
-  easy: NONOGRAM_PATTERNS_EASY,
-  medium: NONOGRAM_PATTERNS_EASY,
-  ...getRepeatedLevels("hard", NONOGRAM_PATTERNS_HARD, 4),
+  easy: NONOGRAM_5_EASY,
+  medium: NONOGRAM_5_HARD,
+  "hard 1": NONOGRAM_6_EASY,
+  "hard 2": NONOGRAM_6_HARD,
+  "hard 3": NONOGRAM_7_EASY,
+  "hard 4": NONOGRAM_7_HARD,
 } as Record<PuzzleDifficulty, Record<string, pattern>>;

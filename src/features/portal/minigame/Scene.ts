@@ -186,7 +186,9 @@ export class Scene extends BaseScene {
     if (this.isGamePlaying) {
       // The game has started
       this.loadBumpkinAnimations();
-      this.velocity = this.isRevivePending ? 0 : WALKING_SPEED;
+      // stand still while reviving or while a puzzle is open (its keys must not walk)
+      this.velocity =
+        this.isRevivePending || this.puzzleOpen ? 0 : WALKING_SPEED;
       this.santaSleighs.forEach((sleigh) => sleigh.start());
       this.presents.forEach((present) => present.start());
     } else if (this.isGameReady) {

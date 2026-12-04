@@ -1048,9 +1048,11 @@ export abstract class BaseScene extends Phaser.Scene {
     }
 
     // change player direction if angle is changed from left to right or vise versa
+    // (not while the player can't walk, e.g. a puzzle is open)
     if (
       this.movementAngle !== undefined &&
-      Math.abs(this.movementAngle) !== 90
+      Math.abs(this.movementAngle) !== 90 &&
+      this.walkingSpeed !== 0
     ) {
       this.isFacingLeft = Math.abs(this.movementAngle) > 90;
       this.isFacingLeft
