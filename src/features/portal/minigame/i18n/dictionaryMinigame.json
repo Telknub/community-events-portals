@@ -80,7 +80,7 @@
   "puzzle.magicsquare.title": "Magic Square",
   "puzzle.nonogram.hint": "Fill the cells so each row and column matches its numbers. Mark empty cells with X (right-click on PC).",
   "puzzle.nonogram.title": "Nonogram",
-  "puzzle.oddone.hint": "Find the tile that is different from the others.",
+  "puzzle.oddone.hint": "Find the tile that is different. In dot rounds, count the dots: their positions don't matter.",
   "puzzle.oddone.title": "Odd One Out",
   "puzzle.pipe.title": "Pipes",
   "puzzle.sequence.hint": "Find the number that continues the sequence.",

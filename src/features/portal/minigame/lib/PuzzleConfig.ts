@@ -285,16 +285,53 @@ export const SEQUENCE = [
 
 /**
  * Odd One Out: rounds to get right; a wrong tile costs one (none lost at 0).
- *  - delta = how different the odd tile is (hue / rotation degrees, size and shade scale with it)
- *  - kinds = what can differ: shape, hue (colour), size, light (shade), rot (rotation)
+ *  - delta = how different the odd tile is (rotation degrees, size scales with it)
+ *  - kinds = what can differ: shape, size, rot (rotation), dots (one dot more or less)
+ *  - dots = how many dots the tiles have in a "dots" round
  */
-export const ODD_ONE = [
-  { size: 3, rounds: 2, delta: 50, kinds: ["shape", "size"] },
-  { size: 3, rounds: 3, delta: 38, kinds: ["shape", "hue", "size", "light"] },
-  { size: 4, rounds: 3, delta: 25, kinds: ["hue", "size", "light", "rot"] },
-  { size: 4, rounds: 3, delta: 18, kinds: ["hue", "size", "light", "rot"] },
-  { size: 5, rounds: 3, delta: 13, kinds: ["hue", "size", "light", "rot"] },
-  { size: 5, rounds: 4, delta: 10, kinds: ["hue", "size", "light", "rot"] },
+export const ODD_ONE: {
+  size: number;
+  rounds: number;
+  delta: number;
+  kinds: string[];
+  dots: [number, number];
+}[] = [
+  { size: 3, rounds: 2, delta: 50, kinds: ["shape", "size"], dots: [2, 3] },
+  {
+    size: 3,
+    rounds: 3,
+    delta: 38,
+    kinds: ["shape", "size", "dots"],
+    dots: [2, 3],
+  },
+  {
+    size: 4,
+    rounds: 3,
+    delta: 25,
+    kinds: ["size", "rot", "dots"],
+    dots: [3, 5],
+  },
+  {
+    size: 4,
+    rounds: 3,
+    delta: 18,
+    kinds: ["size", "rot", "dots"],
+    dots: [4, 6],
+  },
+  {
+    size: 5,
+    rounds: 3,
+    delta: 13,
+    kinds: ["size", "rot", "dots"],
+    dots: [5, 7],
+  },
+  {
+    size: 5,
+    rounds: 4,
+    delta: 10,
+    kinds: ["size", "rot", "dots"],
+    dots: [6, 8],
+  },
 ];
 
 /**

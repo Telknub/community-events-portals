@@ -1599,12 +1599,13 @@ export const ODD_SHAPES = [
 ];
 export interface OddCell {
   shape: string;
+  /** colour of the round: the same on every tile, never the difference */
   hue: number;
   rot: number;
   /** size, 1 = full */
   scale: number;
-  /** HSL lightness, % */
-  light: number;
+  /** "dots" tiles: positions (0-8) taken in a 3x3 layout */
+  dots: number[];
 }
 export interface OddRound {
   cells: OddCell[];
@@ -1614,36 +1615,58 @@ export interface OddRound {
 
 /**
  * One tile differs from the rest by `kind`:
- *  shape, hue (colour), rot (rotation), size or light (shade).
- * `delta` is how big the difference is (smaller = harder).
+ *  - shape, size, rot (rotation)
+ *  - dots: every tile has `dots` dots in a random layout, the odd one has one more or one less
+ * `delta` is how big the size / rotation difference is (smaller = harder).
  */
 export const generateOdd = (
   size: number,
   delta: number,
   kinds: string[],
+  dots: [number, number],
 ): OddRound => {
   const kind = pick(kinds);
+  const odd = rand(size * size);
+  const hue = rand(360);
+  const tile = (o: Partial<OddCell>): OddCell => ({
+    shape: "circle",
+    hue,
+    rot: 0,
+    scale: 1,
+    dots: [],
+    ...o,
+  });
+  const cells = (make: (isOdd: boolean) => OddCell) =>
+    range(size * size).map((i) => make(i === odd));
+
+  if (kind === "dots") {
+    const n = randInt(dots[0], dots[1]);
+    const other = n <= 1 || (n < 9 && Math.random() < 0.5) ? n + 1 : n - 1;
+    return {
+      cells: cells((isOdd) =>
+        tile({
+          shape: "dots",
+          dots: shuffle(range(9)).slice(0, isOdd ? other : n),
+        }),
+      ),
+      odd,
+      kind,
+    };
+  }
   const shapes =
     kind === "rot" ? ODD_SHAPES.filter((s) => s !== "circle") : ODD_SHAPES;
-  const shape = pick(shapes);
-  const base: OddCell = { shape, hue: rand(360), rot: 0, scale: 1, light: 55 };
+  const base = tile({ shape: pick(shapes) });
   const sign = Math.random() < 0.5 ? 1 : -1;
   let oddCell: OddCell;
   if (kind === "shape")
-    oddCell = { ...base, shape: pick(ODD_SHAPES.filter((s) => s !== shape)) };
-  else if (kind === "hue")
-    oddCell = { ...base, hue: (base.hue + delta * sign + 360) % 360 };
+    oddCell = {
+      ...base,
+      shape: pick(ODD_SHAPES.filter((s) => s !== base.shape)),
+    };
   else if (kind === "size")
     oddCell = { ...base, scale: Math.max(0.6, 1 - delta / 150) };
-  else if (kind === "light")
-    oddCell = { ...base, light: 55 + sign * Math.max(5, delta / 2) };
   else oddCell = { ...base, rot: Math.max(10, delta) * sign };
-  const odd = rand(size * size);
-  return {
-    cells: range(size * size).map((i) => (i === odd ? oddCell : base)),
-    odd,
-    kind,
-  };
+  return { cells: cells((isOdd) => (isOdd ? oddCell : base)), odd, kind };
 };
 
 // ===========================================================================

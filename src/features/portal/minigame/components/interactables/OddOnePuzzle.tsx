@@ -37,9 +37,25 @@ const pentagon = polygon(ring(5, 42));
 const diamond = "50,8 86,50 50,92 14,50";
 const cross =
   "38,12 62,12 62,38 88,38 88,62 62,62 62,88 38,88 38,62 12,62 12,38 38,38";
+/** Dot centres of the 3x3 layout used by the "dots" rounds. */
+const DOT_AT = [22, 50, 78];
 
 const Shape: React.FC<{ cell: OddCell }> = ({ cell }) => {
-  const fill = `hsl(${cell.hue}, 70%, ${cell.light}%)`;
+  const fill = `hsl(${cell.hue}, 70%, 55%)`;
+  if (cell.shape === "dots")
+    return (
+      <svg viewBox="0 0 100 100" className="w-full h-full">
+        {cell.dots.map((d) => (
+          <circle
+            key={d}
+            cx={DOT_AT[d % 3]}
+            cy={DOT_AT[Math.floor(d / 3)]}
+            r={11}
+            fill={fill}
+          />
+        ))}
+      </svg>
+    );
   return (
     <svg viewBox="0 0 100 100" className="w-full h-full">
       <g
@@ -67,10 +83,10 @@ export const OddOnePuzzle: React.FC<PuzzleProps> = ({
   seconds,
   onReset,
 }) => {
-  const { size, rounds, delta, kinds } = ODD_ONE[levelOf(difficulty)];
+  const { size, rounds, delta, kinds, dots } = ODD_ONE[levelOf(difficulty)];
   const game = useRounds(rounds, onComplete);
   const [round, setRound] = useState<OddRound>(() =>
-    generateOdd(size, delta, kinds),
+    generateOdd(size, delta, kinds, dots),
   );
   // tile just tapped, while the answer is shown
   const [picked, setPicked] = useState<number | null>(null);
@@ -85,7 +101,7 @@ export const OddOnePuzzle: React.FC<PuzzleProps> = ({
     setTimeout(
       () => {
         setPicked(null);
-        setRound(generateOdd(size, delta, kinds));
+        setRound(generateOdd(size, delta, kinds, dots));
       },
       ok ? RIGHT_MS : WRONG_MS,
     );
