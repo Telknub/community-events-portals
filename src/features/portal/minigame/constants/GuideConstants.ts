@@ -6,8 +6,8 @@ import {
   PUZZLE_TITLE_KEYS,
 } from "../lib/PuzzleConfig";
 
-import lighthouse from "public/world/portal/images/lighthouse.png";
-import point from "public/world/portal/images/point.png";
+import sleigh from "public/world/portal/images/sleigh.gif";
+import present from "public/world/portal/images/gift-red.webp";
 import resetBtn from "public/world/portal/images/resetbutton_normal.webp";
 import nonogramGif from "public/world/portal/images/nonogram-ezgif.gif";
 import pipeGif from "public/world/portal/images/pipe-ezgif.gif";
@@ -22,11 +22,11 @@ export const INSTRUCTIONS: {
   width?: number;
 }[] = [
   {
-    image: lighthouse,
+    image: sleigh,
     description: t("minigame.resource1"),
   },
   {
-    image: point,
+    image: present,
     description: t("minigame.resource2"),
   },
   {
@@ -38,16 +38,8 @@ export const INSTRUCTIONS: {
     description: t("minigame.resource4"),
   },
   {
-    image: SUNNYSIDE.icons.heart,
-    description: t("minigame.resource5"),
-  },
-  {
     image: SUNNYSIDE.icons.stopwatch,
     description: t("minigame.resource6"),
-  },
-  {
-    image: SUNNYSIDE.icons.arrow_up,
-    description: t("minigame.resource7"),
   },
 ];
 
@@ -97,7 +89,7 @@ export const PUZZLE_TABLE: {
   },
   // PLACEHOLDER image for the new puzzles. TODO: real gif
   ...NEW_PUZZLE_TYPES.map((name) => ({
-    image: point,
+    image: present,
     description: t("minigame.puzzle.guideDescription", {
       title: t(PUZZLE_TITLE_KEYS[name]),
       hint: t(PUZZLE_HINT_KEYS[name]),
