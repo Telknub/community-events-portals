@@ -3,7 +3,7 @@ import React from "react";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import { SquareIcon } from "components/ui/SquareIcon";
 import { Label } from "components/ui/Label";
-import { RESOURCES_TABLE, INSTRUCTIONS, PUZZLE_TABLE } from "../../constants";
+import { INSTRUCTIONS, PUZZLE_TABLE } from "../../constants";
 
 export const Guide = () => {
   const { t } = useAppTranslation();
@@ -34,8 +34,8 @@ export const Guide = () => {
           </div>
         ))}
         {/* Resources */}
-        <Label type="default">{t("minigame.resources")}</Label>
-        <table className="w-full text-xs table-fixed border-collapse">
+        {/* <Label type="default">{t("minigame.resources")}</Label> */}
+        {/* <table className="w-full text-xs table-fixed border-collapse">
           <tbody>
             {RESOURCES_TABLE.map(
               ({ image, description, width = 13 }, index) => (
@@ -60,7 +60,7 @@ export const Guide = () => {
               ),
             )}
           </tbody>
-        </table>
+        </table> */}
         {/* Enemies */}
         <Label type="default">{t("minigame.puzzle")}</Label>
         <table className="w-full text-xs table-fixed border-collapse">
