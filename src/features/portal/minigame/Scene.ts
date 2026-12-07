@@ -36,8 +36,8 @@ export class Scene extends BaseScene {
   private catchEnabled = false;
   private puzzleOpen = false;
   private puzzleCount = 0;
-  private nextPuzzleScore = 0;
-  private readonly POINTS_PER_PUZZLE = 4;
+  private puzzleTimer = 0; // ms of active play since the last puzzle
+  private readonly PUZZLE_INTERVAL_MS = 15_000;
 
   puzzleTypes!: PuzzleName[];
   sceneId: SceneId = PORTAL_NAME;
@@ -191,6 +191,11 @@ export class Scene extends BaseScene {
         this.isRevivePending || this.puzzleOpen ? 0 : WALKING_SPEED;
       this.santaSleighs.forEach((sleigh) => sleigh.start());
       this.presents.forEach((present) => present.start());
+      // Count active play time (paused while a puzzle is open or reviving)
+      if (!this.puzzleOpen && !this.isRevivePending) {
+        this.puzzleTimer += this.game.loop.delta;
+        this.checkPuzzleTrigger();
+      }
     } else if (this.isGameReady) {
       this.resetRun();
       this.portalService?.send("START");
@@ -222,9 +227,9 @@ export class Scene extends BaseScene {
     }
   }
 
-  private getScore(): number {
-    return this.portalService?.state.context.score ?? 0;
-  }
+  // private getScore(): number {
+  //   return this.portalService?.state.context.score ?? 0;
+  // }
 
   private setCatchEnabled(enabled: boolean) {
     this.catchEnabled = enabled;
@@ -249,7 +254,7 @@ export class Scene extends BaseScene {
   private resetRun() {
     this.puzzleOpen = false;
     this.puzzleCount = 0;
-    this.nextPuzzleScore = this.POINTS_PER_PUZZLE;
+    this.puzzleTimer = 0;
     this.setCatchEnabled(true);
   }
 
@@ -257,7 +262,7 @@ export class Scene extends BaseScene {
     // Only the ranked run opens puzzles: free play also gains score (GAIN_POINTS)
     if (!this.isGamePlaying) return;
     if (this.puzzleOpen) return;
-    if (this.getScore() < this.nextPuzzleScore) return;
+    if (this.puzzleTimer < this.PUZZLE_INTERVAL_MS) return;
 
     this.puzzleOpen = true;
     this.setCatchEnabled(false); // puzzle opened: scoring stops
@@ -276,7 +281,7 @@ export class Scene extends BaseScene {
   private initialiseEvents() {
     this.puzzleOpen = false;
     this.puzzleCount = 0;
-    this.nextPuzzleScore = this.getScore() + this.POINTS_PER_PUZZLE;
+    this.puzzleTimer = 0;
     this.setCatchEnabled(true);
 
     // Open a puzzle each time the score reaches the target
@@ -289,7 +294,7 @@ export class Scene extends BaseScene {
       if (!this.puzzleOpen) return;
       this.puzzleOpen = false;
       this.puzzleCount++;
-      this.nextPuzzleScore = this.getScore() + this.POINTS_PER_PUZZLE;
+      this.puzzleTimer = 0;
       this.setCatchEnabled(true);
       this.syncDifficulty();
     };
