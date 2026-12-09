@@ -15,19 +15,22 @@ export const FINAL_DATE_LEADERBOARD = "2026-01-05"; // YYYY-MM-DD
 export const ATTEMPTS_BETA_TESTERS = 100;
 export const UNLIMITED_ATTEMPTS_SFL = 150; // If this value is less than 0, the option disappears
 // Price paid by players holding a wearable from UNLIMITED_ATTEMPTS_DISCOUNT.
-// Equal to UNLIMITED_ATTEMPTS_SFL (no discount) until the wearables are defined.
-export const UNLIMITED_ATTEMPTS_DISCOUNT_SFL = UNLIMITED_ATTEMPTS_SFL;
-export const UNLIMITED_ATTEMPTS_DISCOUNT: BumpkinItem[] = [];
+// Must differ from every RESTOCK_ATTEMPTS price: purchases are told apart by price.
+export const UNLIMITED_ATTEMPTS_DISCOUNT_SFL = 125;
+export const UNLIMITED_ATTEMPTS_DISCOUNT: BumpkinItem[] = [
+  "Sky Tearer Wings",
+  "Bat Aura",
+];
 export const FREE_DAILY_ATTEMPTS = 1;
 // Extra free attempts granted on top of FREE_DAILY_ATTEMPTS for a specific day
 export const EXTRA_FREE_ATTEMPTS_BY_DAY: Record<string, number> = {
   // "2026-12-25": 2, // YYYY-MM-DD: extra attempts
 };
 export const RESTOCK_ATTEMPTS = [
-  { attempts: 1, sfl: 3 },
-  { attempts: 3, sfl: 7 },
-  { attempts: 7, sfl: 14 },
-  { attempts: 20, sfl: 30 },
+  { attempts: 1, sfl: 5 },
+  { attempts: 3, sfl: 14 },
+  { attempts: 5, sfl: 23 },
+  { attempts: 10, sfl: 44 },
 ];
 
 // Revive (paid retry after losing every life). Disabled while the cost is 0
