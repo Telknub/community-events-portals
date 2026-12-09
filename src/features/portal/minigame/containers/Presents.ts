@@ -15,7 +15,7 @@ interface Props {
 }
 
 export class Present extends Phaser.GameObjects.Sprite {
-  scene: Scene;
+  declare scene: Scene;
 
   private sleigh: SantaSleigh;
   private player?: BumpkinContainer;
@@ -45,7 +45,6 @@ export class Present extends Phaser.GameObjects.Sprite {
   }: Props) {
     const gift = Phaser.Math.Between(1, 4);
     super(scene, minX, sleigh.y, `falling_gift${gift}`);
-    this.scene = scene;
     this.sleigh = sleigh;
     this.player = player;
     this.minX = minX;
@@ -61,6 +60,11 @@ export class Present extends Phaser.GameObjects.Sprite {
 
   public start() {
     this.started = true;
+  }
+
+  public clear() {
+    this.fallTween?.stop();
+    this.finish();
   }
 
   preUpdate(time: number, delta: number) {
@@ -117,6 +121,7 @@ export class Present extends Phaser.GameObjects.Sprite {
 
     if (this.hitsPlayer(player)) {
       this.fallTween?.stop();
+      this.scene.sound.play("giftCatch", { volume: 0.5 });
       this.scene.portalService?.send("GAIN_POINTS");
       this.finish();
     }
@@ -148,5 +153,10 @@ export class Present extends Phaser.GameObjects.Sprite {
       return;
     }
     this.setVisible(false);
+  }
+
+  destroy(fromScene?: boolean) {
+    this.fallTween?.stop();
+    super.destroy(fromScene);
   }
 }

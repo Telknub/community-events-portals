@@ -36,8 +36,9 @@ export class Scene extends BaseScene {
   private catchEnabled = false;
   private puzzleOpen = false;
   private puzzleCount = 0;
-  private puzzleTimer = 0; // ms of active play since the last puzzle
-  private readonly PUZZLE_INTERVAL_MS = 15_000;
+  private readonly PUZZLE_DELAY_MS = 1500;
+  private puzzlePending = false;
+  private puzzleDelayTimer?: Phaser.Time.TimerEvent;
 
   puzzleTypes!: PuzzleName[];
   sceneId: SceneId = PORTAL_NAME;
@@ -74,6 +75,8 @@ export class Scene extends BaseScene {
     super.preload();
 
     // Minigame assets
+    this.load.image("cloud_1", "/world/portal/images/cloud_2.webp");
+    this.load.image("cloud_2", "/world/portal/images/cloud_3.webp");
     this.load.image("santa", "/world/portal/images/Xmas_Boat_21.webp");
     this.load.image("present", "/world/portal/images/SudokuPresent.webp");
     this.load.image(
@@ -101,6 +104,7 @@ export class Scene extends BaseScene {
       },
     );
     // Music
+    this.load.audio("giftCatch", "/world/portal/music/giftCollect.mp3");
     // Background
     this.load.audio(
       "backgroundMusic",
@@ -145,6 +149,17 @@ export class Scene extends BaseScene {
     if (this.backgroundMusic) {
       this.backgroundMusic.stop();
     }
+
+    this.add
+      .image(18 * SQUARE_WIDTH, 11 * SQUARE_WIDTH, "cloud_2")
+      .setOrigin(0, 0)
+      .setDepth(1000000)
+      .setScale(2);
+    this.add
+      .image(38 * SQUARE_WIDTH, 11 * SQUARE_WIDTH, "cloud_2")
+      .setOrigin(0, 0)
+      .setDepth(1000000)
+      .setScale(2);
 
     this.backgroundMusic = this.sound.add("backgroundMusic", {
       loop: true,
@@ -191,11 +206,6 @@ export class Scene extends BaseScene {
         this.isRevivePending || this.puzzleOpen ? 0 : WALKING_SPEED;
       this.santaSleighs.forEach((sleigh) => sleigh.start());
       this.presents.forEach((present) => present.start());
-      // Count active play time (paused while a puzzle is open or reviving)
-      if (!this.puzzleOpen && !this.isRevivePending) {
-        this.puzzleTimer += this.game.loop.delta;
-        this.checkPuzzleTrigger();
-      }
     } else if (this.isGameReady) {
       this.resetRun();
       this.portalService?.send("START");
@@ -252,20 +262,35 @@ export class Scene extends BaseScene {
 
   /** A new run starts (START): puzzle counters go back to the first puzzle. */
   private resetRun() {
+    this.cancelPuzzleDelay();
     this.puzzleOpen = false;
     this.puzzleCount = 0;
-    this.puzzleTimer = 0;
+    this.santaSleighs.forEach((s) => s.reset());
     this.setCatchEnabled(true);
   }
 
   private checkPuzzleTrigger() {
     // Only the ranked run opens puzzles: free play also gains score (GAIN_POINTS)
     if (!this.isGamePlaying) return;
-    if (this.puzzleOpen) return;
-    if (this.puzzleTimer < this.PUZZLE_INTERVAL_MS) return;
+    if (this.puzzleOpen || this.puzzlePending) return;
+    if (!this.santaSleighs.length) return;
+    if (!this.santaSleighs.every((s) => s.isFinished)) return;
+
+    // All sleighs are done: wait 3s, then open the puzzle
+    this.puzzlePending = true;
+    this.puzzleDelayTimer = this.time.delayedCall(this.PUZZLE_DELAY_MS, () => {
+      this.puzzlePending = false;
+      this.puzzleDelayTimer = undefined;
+      this.openPuzzle();
+    });
+  }
+
+  private openPuzzle() {
+    if (!this.isGamePlaying || this.puzzleOpen) return;
 
     this.puzzleOpen = true;
     this.setCatchEnabled(false); // puzzle opened: scoring stops
+    this.presents.forEach((p) => p.clear());
 
     const puzzleType =
       PUZZLE_TYPES[Math.floor(Math.random() * PUZZLE_TYPES.length)];
@@ -277,33 +302,43 @@ export class Scene extends BaseScene {
     });
   }
 
+  private cancelPuzzleDelay() {
+    this.puzzleDelayTimer?.remove(false);
+    this.puzzleDelayTimer = undefined;
+    this.puzzlePending = false;
+  }
+
   // --- events ---
   private initialiseEvents() {
+    this.cancelPuzzleDelay();
     this.puzzleOpen = false;
     this.puzzleCount = 0;
-    this.puzzleTimer = 0;
     this.setCatchEnabled(true);
 
     // Open a puzzle each time the score reaches the target
-    const scoreSub = this.portalService?.subscribe(() => {
-      this.checkPuzzleTrigger();
-    });
+    // const scoreSub = this.portalService?.subscribe(() => {
+    //   this.checkPuzzleTrigger();
+    // });
 
     // Puzzle closed solved scoring resumes
     const onPuzzleDone = () => {
       if (!this.puzzleOpen) return;
       this.puzzleOpen = false;
       this.puzzleCount++;
-      this.puzzleTimer = 0;
+      this.santaSleighs.forEach((s) => s.resume());
       this.setCatchEnabled(true);
       this.syncDifficulty();
     };
+    if (this.isGamePlaying) {
+      this.santaSleighs.forEach((s) => s.resume());
+    }
     EventBus.on("close-puzzle", onPuzzleDone);
     EventBus.on("hurt-player", onPuzzleDone);
     EventBus.on("puzzle-closed", onPuzzleDone);
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-      scoreSub?.unsubscribe();
+      this.cancelPuzzleDelay();
+      // scoreSub?.unsubscribe();
       EventBus.off("close-puzzle", onPuzzleDone);
       EventBus.off("hurt-player", onPuzzleDone);
       EventBus.off("puzzle-closed", onPuzzleDone);
@@ -467,6 +502,8 @@ export class Scene extends BaseScene {
           scene: this,
           delay,
           repeatDelay,
+          passesPerRound: 3,
+          onRoundComplete: () => this.checkPuzzleTrigger(),
         });
         sleigh.setFlipX(flip);
         return sleigh;
