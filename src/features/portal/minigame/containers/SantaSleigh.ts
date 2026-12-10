@@ -12,6 +12,7 @@ interface Props {
   passesPerRound?: number;
   onRoundComplete?: () => void;
 }
+export const SLEIGH_PASS_START = "sleigh-pass-start";
 
 export class SantaSleigh extends Phaser.GameObjects.Sprite {
   declare scene: Scene;
@@ -27,6 +28,7 @@ export class SantaSleigh extends Phaser.GameObjects.Sprite {
   private passes = 0;
   private finished = false;
   private moving = false;
+  private totalPasses = 0;
 
   constructor({
     x,
@@ -57,7 +59,6 @@ export class SantaSleigh extends Phaser.GameObjects.Sprite {
     return this.moving;
   }
 
-  /** True once this sleigh has done all its passes for the current round */
   public get isFinished() {
     return this.finished;
   }
@@ -69,13 +70,11 @@ export class SantaSleigh extends Phaser.GameObjects.Sprite {
     this.spriteAnim();
   }
 
-  /** Begin a new round (after a puzzle is solved) */
   public resume() {
     this.reset();
     this.start();
   }
 
-  /** Stop everything and go back to the start position */
   public reset() {
     this.tween?.stop();
     this.tween = undefined;
@@ -114,6 +113,8 @@ export class SantaSleigh extends Phaser.GameObjects.Sprite {
       onStart: () => {
         this.setVisible(true);
         this.moving = true;
+        this.emit(SLEIGH_PASS_START, this.totalPasses, Math.random());
+        this.totalPasses++;
       },
       onComplete: () => {
         this.setVisible(false);

@@ -6,7 +6,7 @@ export const GAME_SECONDS = 300;
 export const GAME_LIVES = 5;
 
 // Player
-export const WALKING_SPEED = 70;
+export const WALKING_SPEED = 80;
 
 // Attempts
 export const INITIAL_DATE = "2025-12-23"; // YYYY-MM-DD
