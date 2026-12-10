@@ -1,7 +1,10 @@
 import { SQUARE_WIDTH } from "features/game/lib/constants";
 import type { Scene } from "../Scene";
-import type { SantaSleigh } from "./SantaSleigh";
+import { SLEIGH_PASS_START, type SantaSleigh } from "./SantaSleigh";
 import type { BumpkinContainer } from "../Core/BumpkinContainer";
+
+const DEFAULT_DROP_PATTERN = [0.5, 0.15, 0.85, 0.35, 0.65, 0, 1, 0.25, 0.75];
+const GIFT_VARIANTS = 4;
 
 interface Props {
   scene: Scene;
@@ -10,8 +13,16 @@ interface Props {
   minX?: number;
   maxX?: number;
   endY?: number;
-  duration?: number;
+  minDuration?: number;
+  maxDuration?: number;
+  durationStep?: number;
   loop?: boolean;
+  dropPattern?: number[];
+  slot?: number;
+  presentsPerPass?: number;
+  minPairGap?: number;
+  maxPairGap?: number;
+  pairGapStep?: number;
 }
 
 export class Present extends Phaser.GameObjects.Sprite {
@@ -22,12 +33,21 @@ export class Present extends Phaser.GameObjects.Sprite {
   private minX: number;
   private maxX: number;
   private endY: number;
-  private duration: number;
+  private minDuration: number;
+  private maxDuration: number;
+  private durationStep: number;
   private loop: boolean;
+  private dropPattern: number[];
+  private slot: number;
+  private presentsPerPass: number;
+  private minPairGap: number;
+  private maxPairGap: number;
+  private pairGapStep: number;
 
   private started = false;
   private falling = false;
-  private dropped = false;
+  private dropped = true; // nothing to drop until the first pass starts
+  private dropIndex = 0;
   private dropX: number;
   private lastCenterX?: number;
   private fallTween?: Phaser.Tweens.Tween;
@@ -39,20 +59,37 @@ export class Present extends Phaser.GameObjects.Sprite {
     player,
     minX = 28 * SQUARE_WIDTH,
     maxX = 35 * SQUARE_WIDTH,
-    endY = 30 * SQUARE_WIDTH,
-    duration = 2000,
+    endY = 31 * SQUARE_WIDTH,
+    minDuration = 1500,
+    maxDuration = 2000,
+    durationStep = 100,
     loop = true,
+    dropPattern = DEFAULT_DROP_PATTERN,
+    slot = 0,
+    presentsPerPass = 2,
+    minPairGap = 1 * SQUARE_WIDTH,
+    maxPairGap = 3 * SQUARE_WIDTH,
+    pairGapStep = SQUARE_WIDTH,
   }: Props) {
-    const gift = Phaser.Math.Between(1, 4);
-    super(scene, minX, sleigh.y, `falling_gift${gift}`);
+    super(scene, minX, sleigh.y, "falling_gift1");
     this.sleigh = sleigh;
     this.player = player;
     this.minX = minX;
     this.maxX = maxX;
     this.endY = endY;
-    this.duration = duration;
+    this.minDuration = minDuration;
+    this.maxDuration = maxDuration;
+    this.durationStep = Math.max(1, durationStep);
     this.loop = loop;
-    this.dropX = Phaser.Math.Between(minX, maxX);
+    this.dropPattern = dropPattern.length > 0 ? dropPattern : [0.5];
+    this.slot = slot;
+    this.presentsPerPass = Math.max(1, presentsPerPass);
+    this.dropX = minX;
+    this.minPairGap = minPairGap;
+    this.maxPairGap = maxPairGap;
+    this.pairGapStep = pairGapStep;
+
+    this.sleigh.on(SLEIGH_PASS_START, this.onPassStart, this);
 
     this.setOrigin(0, 0).setDepth(999).setVisible(false);
     scene.add.existing(this);
@@ -67,6 +104,35 @@ export class Present extends Phaser.GameObjects.Sprite {
     this.finish();
   }
 
+  private onPassStart(passNumber: number, roll: number) {
+    this.dropIndex = passNumber * this.presentsPerPass + this.slot;
+
+    const steps = Math.floor(
+      (this.maxPairGap - this.minPairGap) / this.pairGapStep,
+    );
+    const gap =
+      this.minPairGap +
+      Math.min(steps, Math.floor(roll * (steps + 1))) * this.pairGapStep;
+
+    const groupWidth = (this.presentsPerPass - 1) * gap;
+    const half = groupWidth / 2;
+
+    const lo = this.minX + half;
+    const hi = Math.max(lo, this.maxX - half);
+
+    const t = Phaser.Math.Clamp(
+      this.dropPattern[passNumber % this.dropPattern.length],
+      0,
+      1,
+    );
+    const center = lo + (hi - lo) * t;
+
+    this.dropX = Math.round(center - half + this.slot * gap);
+
+    this.dropped = false;
+    this.lastCenterX = undefined;
+  }
+
   preUpdate(time: number, delta: number) {
     super.preUpdate(time, delta);
 
@@ -74,20 +140,16 @@ export class Present extends Phaser.GameObjects.Sprite {
       this.checkCatch();
     }
 
-    if (!this.started) return;
+    if (!this.started || !this.sleigh.isMoving) {
+      this.lastCenterX = undefined;
+      return;
+    }
 
     const centerX = this.sleigh.x + this.sleigh.displayWidth / 2;
     const lastX = this.lastCenterX;
     this.lastCenterX = centerX;
     if (lastX === undefined) return;
 
-    if (Math.abs(centerX - lastX) > 5 * SQUARE_WIDTH) {
-      this.dropX = Phaser.Math.Between(this.minX, this.maxX);
-      this.dropped = false;
-      return;
-    }
-
-    // Did the sleigh just travel over the drop point (either direction)?
     const crossed = (lastX - this.dropX) * (centerX - this.dropX) <= 0;
 
     if (crossed && !this.dropped && !this.falling) {
@@ -96,10 +158,17 @@ export class Present extends Phaser.GameObjects.Sprite {
     }
   }
 
+  private randomDuration() {
+    const steps = Math.floor(
+      (this.maxDuration - this.minDuration) / this.durationStep,
+    );
+    return this.minDuration + Phaser.Math.Between(0, steps) * this.durationStep;
+  }
+
   private drop() {
     this.falling = true;
 
-    // Spawn at the random x, directly under the sleigh
+    this.setTexture(`falling_gift${(this.dropIndex % GIFT_VARIANTS) + 1}`);
     this.setPosition(
       this.dropX - this.displayWidth / 2,
       this.sleigh.y - this.displayHeight + 15,
@@ -108,7 +177,7 @@ export class Present extends Phaser.GameObjects.Sprite {
     this.fallTween = this.scene.tweens.add({
       targets: this,
       y: this.endY,
-      duration: this.duration,
+      duration: this.randomDuration(),
       ease: "Linear",
       onComplete: () => this.finish(),
     });
@@ -157,6 +226,7 @@ export class Present extends Phaser.GameObjects.Sprite {
 
   destroy(fromScene?: boolean) {
     this.fallTween?.stop();
+    this.sleigh?.off(SLEIGH_PASS_START, this.onPassStart, this);
     super.destroy(fromScene);
   }
 }

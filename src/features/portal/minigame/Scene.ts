@@ -37,6 +37,7 @@ export class Scene extends BaseScene {
   private puzzleOpen = false;
   private puzzleCount = 0;
   private readonly PUZZLE_DELAY_MS = 1500;
+  private static readonly PRESENTS_PER_PASS = 2;
   private puzzlePending = false;
   private puzzleDelayTimer?: Phaser.Time.TimerEvent;
 
@@ -474,6 +475,12 @@ export class Scene extends BaseScene {
   }
 
   private createSantaSleigh() {
+    const PASS_DURATION = 2000;
+    const GAP = 100;
+
+    const SLOT = PASS_DURATION + GAP;
+    const REPEAT_DELAY = 2 * SLOT - PASS_DURATION;
+
     const config = [
       {
         x: 20 * SQUARE_WIDTH,
@@ -481,47 +488,47 @@ export class Scene extends BaseScene {
         endX: 40 * SQUARE_WIDTH,
         flip: false,
         delay: 0,
-        repeatDelay: 1000,
       },
       {
         x: 40 * SQUARE_WIDTH,
         y: 14 * SQUARE_WIDTH,
         endX: 20 * SQUARE_WIDTH,
         flip: true,
-        delay: 2500,
-        repeatDelay: 2500,
+        delay: SLOT,
       },
     ];
 
-    this.santaSleighs = config.map(
-      ({ x, y, endX, flip, delay, repeatDelay }) => {
-        const sleigh = new SantaSleigh({
-          x,
-          y,
-          endX,
-          scene: this,
-          delay,
-          repeatDelay,
-          passesPerRound: 3,
-          onRoundComplete: () => this.checkPuzzleTrigger(),
-        });
-        sleigh.setFlipX(flip);
-        return sleigh;
-      },
-    );
+    this.santaSleighs = config.map(({ x, y, endX, flip, delay }) => {
+      const sleigh = new SantaSleigh({
+        x,
+        y,
+        endX,
+        scene: this,
+        duration: PASS_DURATION,
+        delay,
+        repeatDelay: REPEAT_DELAY,
+        passesPerRound: 3,
+        onRoundComplete: () => this.checkPuzzleTrigger(),
+      });
+      sleigh.setFlipX(flip);
+      return sleigh;
+    });
   }
 
   private createPresent() {
     this.catchEnabled = true;
 
     this.presents = this.santaSleighs.flatMap((sleigh) =>
-      [0, 1].map(() => {
+      Array.from({ length: Scene.PRESENTS_PER_PASS }, (_, slot) => {
         const present = new Present({
           scene: this,
           sleigh,
           player: this.currentPlayer,
+          slot,
+          presentsPerPass: Scene.PRESENTS_PER_PASS,
         });
         present.canCatch = this.catchEnabled;
+        present.start();
         return present;
       }),
     );
