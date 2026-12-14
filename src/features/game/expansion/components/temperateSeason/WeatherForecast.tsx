@@ -27,6 +27,8 @@ import {
   type WeatherEventName,
 } from "features/game/types/weather";
 import {
+  getLureTier,
+  type LureTier,
   WEATHER_ITEM_EVENTS,
   type WeatherItemName,
 } from "features/game/types/weatherItems";
@@ -37,6 +39,7 @@ import {
   isWeatherItemGreyed,
 } from "features/game/lib/weatherItemCover";
 import { getCollectiblesAcrossLocations } from "features/game/lib/collectibleBuilt";
+import { hasRequiredIslandExpansion } from "features/game/lib/hasRequiredIslandExpansion";
 import type { GameState, TemperateSeasonName } from "features/game/types/game";
 import { getKeys } from "lib/object";
 import type { BuffLabel } from "features/game/types";
@@ -188,6 +191,16 @@ const _collectibles = (state: MachineState) => state.context.state.collectibles;
 const _home = (state: MachineState) => state.context.state.home;
 const _interior = (state: MachineState) => state.context.state.interior;
 const _boostHistory = (state: MachineState) => state.context.state.boostHistory;
+const _lureTier = (state: MachineState) => getLureTier(state.context.state);
+// Weather items are sold from the Desert onward.
+const _hasWeatherShop = (state: MachineState) =>
+  hasRequiredIslandExpansion(state.context.state.island.type, "desert");
+// The weather items the player owns, placed or in the chest (as a string,
+// like the Guardians below).
+const _ownedWeatherItems = (state: MachineState) =>
+  getKeys(WEATHER_ITEM_EVENTS)
+    .filter((item) => state.context.state.inventory[item]?.gte(1))
+    .join(",");
 const _ownedGuardians = (state: MachineState) =>
   getKeys(GUARDIAN_BOOST)
     .filter((guardian) => state.context.state.inventory[guardian]?.gte(1))
@@ -300,12 +313,12 @@ export const ForecastDayCard: React.FC<{
         className="absolute h-[20px] -top-[11px] -right-[11px]"
       />
       {day.overlays.length > 0 && (
-        <div className="absolute flex -bottom-[9px] -right-[9px]">
+        <div className="absolute flex -space-x-2 -bottom-[7px] -right-[11px]">
           {day.overlays.map((overlay) => (
             <img
               key={overlay.name}
               src={OVERLAY_ICONS[overlay.name]}
-              className="w-4 object-contain"
+              className="h-[20px] object-contain"
             />
           ))}
         </div>
@@ -474,7 +487,8 @@ export const ForecastDayDetails: React.FC<
             />
             <div className="flex flex-col">
               <span className="text-xs">
-                {t(`weather.effects.${event.name}`)}
+                {boosts[event.startAt]?.description ??
+                  t(`weather.effects.${event.name}`)}
               </span>
               <span className="text-xxs">
                 {t("weather.dateRange", {
@@ -595,6 +609,10 @@ export const ProtectionRow: React.FC<{
   boostGuardian,
 }) => {
   const { t } = useAppTranslation();
+  const { gameService } = useContext(Context);
+  const lureTier = useSelector(gameService, _lureTier);
+  const hasWeatherShop = useSelector(gameService, _hasWeatherShop);
+  const ownedWeatherItems = useSelector(gameService, _ownedWeatherItems);
 
   const item = EVENT_ITEMS[event.name];
   const isActive = event.startAt <= now;
@@ -609,13 +627,14 @@ export const ProtectionRow: React.FC<{
       name: event.name,
       item: withItem,
       guardian: withGuardian,
+      lureTier,
     }) ?? 0;
   // What placing the item or the Guardian adds on top of what's out, so the
   // hint's number adds to the event's label.
   const gain = (
     out: { item: boolean; guardian: boolean },
     add: "item" | "guardian",
-  ) => getWeatherEventGain({ name: event.name, ...out, add }) ?? 0;
+  ) => getWeatherEventGain({ name: event.name, ...out, add, lureTier }) ?? 0;
 
   // The Guardian raising a positive event, shown like it is for threats. A
   // windfall's Guardian counts if it was out at the start; the others count
@@ -716,6 +735,16 @@ export const ProtectionRow: React.FC<{
   const itemCounts = status === "placed" && !usedFirstBy;
   const withItem = gain({ item: itemCounts, guardian: guardianOut }, "item");
   const withGuardian = gain({ item: itemCounts, guardian: false }, "guardian");
+  // A crafted or renewed Lure takes a new flower, so its gain is a range.
+  const lureGain = (lureTier: LureTier) =>
+    getWeatherEventGain({
+      name: event.name,
+      item: false,
+      guardian: guardianOut,
+      add: "item",
+      lureTier,
+    }) ?? 0;
+  const lureRange = { min: lureGain(1), max: lureGain(4) };
 
   let guardianRow: React.ReactNode = boostGuardianRow;
   if (isThreat) {
@@ -753,6 +782,15 @@ export const ProtectionRow: React.FC<{
       }[event.name],
     );
   }
+
+  // Before the Desert the player can't get the item, so only a copy they
+  // already have (placed, or waiting in the chest) gets a row.
+  if (
+    !hasWeatherShop &&
+    status === "none" &&
+    !ownedWeatherItems.split(",").includes(item)
+  )
+    return <>{guardianRow}</>;
 
   // Heavy Rains costs harvests without its item or the Guardian, like a threat.
   const hurtsWithoutItem =
@@ -796,9 +834,7 @@ export const ProtectionRow: React.FC<{
             sunshower: t("weather.hint.renewCropGrowthSpeed", {
               speed: withItem,
             }),
-            beeMigration: t("weather.hint.renewHoneyRate", {
-              amount: withItem,
-            }),
+            beeMigration: t("weather.hint.renewHoneyRateRange", lureRange),
           }[event.name]
         : t("weather.hint.renew"));
   } else {
@@ -819,9 +855,9 @@ export const ProtectionRow: React.FC<{
               item,
               speed: withItem,
             }),
-            beeMigration: t("weather.hint.placeHoneyRate", {
+            beeMigration: t("weather.hint.placeHoneyRateRange", {
               item,
-              amount: withItem,
+              ...lureRange,
             }),
           }[event.name]
         : t("weather.hint.protect", { item }));

@@ -56,37 +56,67 @@ const boosts = (game: GameState, event: ScheduledWeatherEvent) =>
     now: RAINS.startAt + HOUR,
   });
 
-const NO_EFFECT = {
-  shortDescription: "No effect on your farm",
-  labelType: "default",
+// A Flood covered by its Sandbag or the Guardian leaves the farm as it is.
+const FLOOD_COVERED = {
+  labels: [],
+  description: "Your resource nodes and beehives keep their normal speed",
 };
 
 describe("getWeatherEventBoosts", () => {
   it("shows the Heavy Rains loss with nothing placed", () => {
-    expect(boosts(farm(), RAINS).labels).toEqual([
-      expect.objectContaining({
-        shortDescription: "-0.2 Crop Yield",
-        labelType: "danger",
-      }),
-    ]);
+    expect(boosts(farm(), RAINS)).toEqual({
+      labels: [
+        expect.objectContaining({
+          shortDescription: "-0.2 Crop Yield",
+          labelType: "danger",
+        }),
+      ],
+      description: "Your crop harvests are smaller",
+    });
   });
 
-  it("shows no effect for Heavy Rains with only the Guardian placed", () => {
+  it("shows the Heavy Rains gain with its item placed", () => {
+    const game = farm({ "Merino Wool Insulation": placed("m") });
+
+    expect(boosts(game, RAINS)).toEqual({
+      labels: [
+        expect.objectContaining({
+          shortDescription: "+0.2 Crop Yield",
+          labelType: "success",
+        }),
+      ],
+      description: "Your crop harvests are bigger",
+    });
+  });
+
+  it("says harvests stay the same for Heavy Rains with only the Guardian placed", () => {
     const game = farm({ "Spring Guardian": placed("g") });
 
-    expect(boosts(game, RAINS)).toEqual({ labels: [NO_EFFECT] });
+    expect(boosts(game, RAINS)).toEqual({
+      labels: [],
+      description: "Your crop harvests stay the same",
+    });
   });
 
-  it("shows no effect for a threat the Guardian covers", () => {
+  it("shows the loss and keeps the event's own description for an unprotected threat", () => {
+    expect(boosts(farm(), FLOOD)).toEqual({
+      labels: [
+        expect.objectContaining({ labelType: "danger" }),
+        expect.objectContaining({ labelType: "danger" }),
+      ],
+    });
+  });
+
+  it("says what stays safe for a threat the Guardian covers", () => {
     const game = farm({ "Spring Guardian": placed("g") });
 
-    expect(boosts(game, FLOOD)).toEqual({ labels: [NO_EFFECT] });
+    expect(boosts(game, FLOOD)).toEqual(FLOOD_COVERED);
   });
 
-  it("shows no effect for a threat its item covers", () => {
+  it("says what stays safe for a threat its item covers", () => {
     const game = farm({ Sandbag: placed("s") });
 
-    expect(boosts(game, FLOOD)).toEqual({ labels: [NO_EFFECT] });
+    expect(boosts(game, FLOOD)).toEqual(FLOOD_COVERED);
   });
 
   it("shows nothing for an event that has ended", () => {
@@ -139,6 +169,26 @@ describe("getWeatherEventPayoff", () => {
     });
   });
 
+  it("gives Bee Migration's honey rate for the Lure's flower", () => {
+    // Lure: 0.2 + 1.5 = 1.7; both: 0.3 + 1.5 x 1.5 = 2.55.
+    expect(
+      getWeatherEventPayoff({
+        name: "beeMigration",
+        item: true,
+        guardian: false,
+        lureTier: 4,
+      }),
+    ).toBe(1.7);
+    expect(
+      getWeatherEventPayoff({
+        name: "beeMigration",
+        item: true,
+        guardian: true,
+        lureTier: 4,
+      }),
+    ).toBe(2.55);
+  });
+
   it("doubles a windfall's bonus with the Guardian", () => {
     expect(payoffs("bountifulHarvest")).toMatchObject({
       none: 0.4,
@@ -188,6 +238,26 @@ describe("getWeatherEventGain", () => {
     expect(gain("beeMigration", GUARDIAN, "item")).toBe(1.875);
     expect(gain("beeMigration", ITEM, "guardian")).toBe(0.725);
     expect(gain("beeMigration", NONE, "guardian")).toBe(0.1);
+  });
+
+  it("adds the Lure's flower bonus to Bee Migration's honey rate", () => {
+    // 0.2 → 1.7, 1.7 → 2.55.
+    expect(
+      getWeatherEventGain({
+        name: "beeMigration",
+        ...NONE,
+        add: "item",
+        lureTier: 4,
+      }),
+    ).toBe(1.5);
+    expect(
+      getWeatherEventGain({
+        name: "beeMigration",
+        ...ITEM,
+        add: "guardian",
+        lureTier: 4,
+      }),
+    ).toBe(0.85);
   });
 
   it("adds the Guardian's half of a windfall's doubled bonus", () => {

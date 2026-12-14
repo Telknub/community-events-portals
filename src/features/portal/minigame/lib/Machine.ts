@@ -586,7 +586,6 @@ export const portalMachine = createMachine<Context, PortalEvent, PortalState>({
             },
           }),
         },
-        // END_GAME_EARLY = "End game" button, GAME_OVER = page closed (beforeunload)
         END_GAME_EARLY: {
           target: "gameOver",
           actions: assign({

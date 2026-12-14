@@ -16,9 +16,11 @@ import { isWeatherProtectionCollectible } from "features/game/lib/weatherProtect
 import {
   getWeatherItemIngredients,
   isWeatherItemName,
+  setLureFlower,
   type WeatherItemName,
 } from "features/game/types/weatherItems";
-import { hasFeatureAccess } from "lib/flags";
+import type { FlowerName } from "features/game/types/flowers";
+import { hasTimeBasedFeatureAccess } from "lib/flags";
 import { getChestItemCount } from "features/island/hud/components/inventory/utils/inventory";
 import { appendBoostHistory } from "features/game/lib/boostWindows";
 import { refreshBasicScarecrowTimeAOE } from "features/game/lib/aoe";
@@ -99,6 +101,11 @@ function renewWeatherItem(
   placement.placedAt = createdAt;
   delete placement.usedUntil;
   delete placement.weatherCheckedUntil;
+
+  // The recipe only offers flowers for the Lure.
+  if (name === "Wildflower Lure") {
+    setLureFlower(game, ingredient as FlowerName);
+  }
 }
 
 export function renewWeatherCollectible({
@@ -109,7 +116,14 @@ export function renewWeatherCollectible({
   const gameAfter = produce(state, (game) => {
     const isWeatherItem = isWeatherItemName(action.name);
 
-    if (isWeatherItem && !hasFeatureAccess(game, "WEATHER")) {
+    if (
+      isWeatherItem &&
+      !hasTimeBasedFeatureAccess({
+        featureName: "WEATHER",
+        game,
+        now: createdAt,
+      })
+    ) {
       throw new Error("Weather items are not available");
     }
 
@@ -118,7 +132,14 @@ export function renewWeatherCollectible({
     }
 
     // With the Weather flag on, the Weather Shop items are decorations.
-    if (!isWeatherItem && hasFeatureAccess(game, "WEATHER")) {
+    if (
+      !isWeatherItem &&
+      hasTimeBasedFeatureAccess({
+        featureName: "WEATHER",
+        game,
+        now: createdAt,
+      })
+    ) {
       throw new Error("This item no longer protects");
     }
 

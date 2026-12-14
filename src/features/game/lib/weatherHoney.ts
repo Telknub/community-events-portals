@@ -1,6 +1,6 @@
 import Decimal from "decimal.js-light";
 import type { BoostName, GameState } from "../types/game";
-import { hasFeatureAccess } from "lib/flags";
+import { hasTimeBasedFeatureAccess } from "lib/flags";
 import {
   getWeatherItemCoverWindows,
   type WeatherEvents,
@@ -11,20 +11,42 @@ import {
   getSeasonGuardian,
   getWeatherFloodWindows,
 } from "./boostWindows";
+import { getLureTier, type LureTier } from "../types/weatherItems";
 
 type Game = GameState;
 type Period = { from: number; to: number };
 
 /**
- * What Bee Migration adds to the honey rate, and the Wildflower Lure on top
- * of it. The season's Guardian, while placed, raises both ("Blessed").
+ * What Bee Migration adds to the honey rate. The season's Guardian, while
+ * placed, raises it ("Blessed").
  */
 export const BEE_MIGRATION_HONEY = {
   event: 0.2,
   eventBlessed: 0.3,
-  lure: 1.25,
-  lureBlessed: 1.875,
 } as const;
+
+/** What the Wildflower Lure adds on top of Bee Migration, by its tier. */
+export const LURE_HONEY: Record<LureTier, number> = {
+  1: 1.25,
+  2: 1.3,
+  3: 1.4,
+  4: 1.5,
+};
+
+/** The season's Guardian, while placed, raises the Lure's part this much. */
+export const LURE_GUARDIAN_MULTIPLIER = 1.5;
+
+/** What a Lure of `tier` adds during Bee Migration. */
+export const getLureHoneyBonus = ({
+  tier,
+  blessed,
+}: {
+  tier: LureTier;
+  blessed: boolean;
+}): number =>
+  new Decimal(LURE_HONEY[tier])
+    .mul(blessed ? LURE_GUARDIAN_MULTIPLIER : 1)
+    .toNumber();
 
 const covers = (periods: Period[], at: number) =>
   periods.some((period) => period.from <= at && at < period.to);
@@ -42,13 +64,25 @@ export function getWeatherHoneyBonus({
   events: WeatherEvents;
   at: number;
 }): { amount: number; boostsUsed: BoostName[] } {
-  if (!hasFeatureAccess(game, "WEATHER")) return { amount: 0, boostsUsed: [] };
+  if (!hasTimeBasedFeatureAccess({ featureName: "WEATHER", game, now: at })) {
+    return { amount: 0, boostsUsed: [] };
+  }
 
   const event = events.find(
     (event) =>
       event.name === "beeMigration" && event.startAt <= at && at < event.endAt,
   );
-  if (!event) return { amount: 0, boostsUsed: [] };
+  // As in the boundaries: an event counts only if it started with Weather on.
+  if (
+    !event ||
+    !hasTimeBasedFeatureAccess({
+      featureName: "WEATHER",
+      game,
+      now: event.startAt,
+    })
+  ) {
+    return { amount: 0, boostsUsed: [] };
+  }
 
   const guardian = getSeasonGuardian(event.startAt);
   const blessed =
@@ -63,7 +97,7 @@ export function getWeatherHoneyBonus({
   );
   if (lure) {
     amount = amount.add(
-      blessed ? BEE_MIGRATION_HONEY.lureBlessed : BEE_MIGRATION_HONEY.lure,
+      getLureHoneyBonus({ tier: getLureTier(game), blessed }),
     );
   }
 
@@ -109,9 +143,15 @@ export function getWeatherHoneyBoundaries({
   events: WeatherEvents;
   from: number;
 }): number[] {
-  if (!hasFeatureAccess(game, "WEATHER")) return [];
-
-  const bees = events.filter((event) => event.name === "beeMigration");
+  // Only the events that start once the Weather flag is on for the farm.
+  const liveEvents = events.filter(({ startAt }) =>
+    hasTimeBasedFeatureAccess({
+      featureName: "WEATHER",
+      game,
+      now: startAt,
+    }),
+  );
+  const bees = liveEvents.filter((event) => event.name === "beeMigration");
 
   const periods: Period[] = [
     ...getWeatherFloodWindows(game),
@@ -122,7 +162,7 @@ export function getWeatherHoneyBoundaries({
           ...getWeatherItemCoverWindows({
             game,
             item: "Wildflower Lure",
-            events,
+            events: liveEvents,
           }),
           ...bees.flatMap((event) => {
             const guardian = getSeasonGuardian(event.startAt);
