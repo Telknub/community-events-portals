@@ -24,7 +24,8 @@ export type MinigameName =
   | "colors-2026"
   | "halloween-2026-game-2"
   | "holiday-puzzle-2026"
-  | "christmas";
+  | "christmas"
+  | "christmas-2026";
 
 export const SUPPORTED_MINIGAMES: MinigameName[] = [
   "crop-boom",
@@ -53,4 +54,5 @@ export const SUPPORTED_MINIGAMES: MinigameName[] = [
   "halloween-2026-game-2",
   "holiday-puzzle-2026",
   "christmas",
+  "christmas-2026",
 ];

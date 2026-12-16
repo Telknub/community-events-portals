@@ -46,7 +46,10 @@ export const HolidayPuzzles2026: React.FC<Props> = ({ onClose }) => {
   }
 
   const onClaim = () => {
-    gameService.send("minigame.prizeClaimed", { id: "holiday-puzzle-2026" });
+    gameService.send({
+      type: "minigame.prizeClaimed",
+      id: "holiday-puzzle-2025",
+    });
 
     onClose();
   };
