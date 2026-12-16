@@ -24,7 +24,7 @@ import { ScoreLabel } from "../hud/ScoreLabel";
  * It still behaves like the normal mode for attempts and score:
  *  - entering it consumes an attempt;
  *  - the first completion of each puzzle + difficulty sends GAIN_POINTS (1 point for easy ...
- *    6 for insane, see DIFFICULTY_POINTS); repeating a completed level gives no points;
+ *    10 for insane, see DIFFICULTY_POINTS); repeating a completed level gives no points;
  *  - each puzzle unlocks its difficulties in order: a difficulty opens once the previous one
  *    of the SAME puzzle was completed in this attempt (easy is always open);
  *  - "End game" sends END_GAME_EARLY: the machine submits the score and shows winner / loser.
