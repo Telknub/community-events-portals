@@ -50,11 +50,9 @@ export class BumpkinContainer extends Phaser.GameObjects.Container {
   public backfx: Phaser.GameObjects.Sprite | undefined;
   public frontfx: Phaser.GameObjects.Sprite | undefined;
   public backParticles:
-    | Phaser.GameObjects.Particles.ParticleEmitter
-    | undefined;
+    Phaser.GameObjects.Particles.ParticleEmitter | undefined;
   public frontParticles:
-    | Phaser.GameObjects.Particles.ParticleEmitter
-    | undefined;
+    Phaser.GameObjects.Particles.ParticleEmitter | undefined;
 
   public clothing: Player["clothing"];
   public username: string | undefined;
@@ -973,7 +971,7 @@ export class BumpkinContainer extends Phaser.GameObjects.Container {
 
   public hurt() {
     this.animateRemovalHeart("-1");
-    this.portalService?.send("LOSE_LIFE");
+    this.portalService?.send({ type: "LOSE_LIFE" });
     if (
       this.sprite?.anims &&
       this.scene?.anims.exists(this.hurtAnimationKey as string) &&
@@ -1114,8 +1112,7 @@ export class BumpkinContainer extends Phaser.GameObjects.Container {
   // Christmas
   private get portalService() {
     return this.scene.registry.get("portalService") as
-      | MachineInterpreter
-      | undefined;
+      MachineInterpreter | undefined;
   }
 
   private animateRemovalHeart(value: string) {

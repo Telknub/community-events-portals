@@ -57,15 +57,15 @@ export class Scene extends BaseScene {
   }
 
   private get isGameReady() {
-    return this.portalService?.state.matches("ready") === true;
+    return this.portalService?.getSnapshot().matches("ready") === true;
   }
 
   private get isRevivePending() {
-    return this.portalService?.state.context.pendingRevive === true;
+    return this.portalService?.getSnapshot().context.pendingRevive === true;
   }
 
   private get isGamePlaying() {
-    return this.portalService?.state.matches("playing") === true;
+    return this.portalService?.getSnapshot().matches("playing") === true;
   }
 
   public get portalService() {
@@ -209,7 +209,7 @@ export class Scene extends BaseScene {
       this.presents.forEach((present) => present.start());
     } else if (this.isGameReady) {
       this.resetRun();
-      this.portalService?.send("START");
+      this.portalService?.send({ type: "START" });
       this.syncDifficulty();
       this.velocity = WALKING_SPEED;
     }
@@ -224,7 +224,8 @@ export class Scene extends BaseScene {
 
   private initializeControls() {
     if (isTouchDevice()) {
-      this.portalService?.send("SET_JOYSTICK_ACTIVE", {
+      this.portalService?.send({
+        type: "SET_JOYSTICK_ACTIVE",
         isJoystickActive: true,
       });
     }
@@ -256,7 +257,8 @@ export class Scene extends BaseScene {
    * of the next puzzle.
    */
   private syncDifficulty() {
-    this.portalService?.send("SET_DIFFICULTY", {
+    this.portalService?.send({
+      type: "SET_DIFFICULTY",
       difficulty: getPuzzleDifficulty(this.puzzleCount),
     });
   }
@@ -359,7 +361,7 @@ export class Scene extends BaseScene {
   //     this.cameras.main.fadeOut(500);
   //     const currentDifficulty = this.portalService?.state.context
   //       .difficulty as PuzzleDifficulty;
-  //     this.portalService?.send("SET_DIFFICULTY", {
+  //     this.portalService?.send({ type: "SET_DIFFICULTY",
   //       difficulty: NEXT_DIFFICULTY_PUZZLE[currentDifficulty],
   //     });
   //     this.cameras.main.on(

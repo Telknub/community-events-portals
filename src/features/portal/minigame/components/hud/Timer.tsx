@@ -29,7 +29,7 @@ export const Timer: React.FC = () => {
   // Side effect outside render. The Timer can be mounted twice (HUD + puzzle bar);
   // the second GAME_OVER is ignored because the machine has already left "playing".
   useEffect(() => {
-    if (isTimeUp) portalService.send("GAME_OVER");
+    if (isTimeUp) portalService.send({ type: "GAME_OVER" });
   }, [isTimeUp, portalService]);
 
   if (isTimeUp) return null;

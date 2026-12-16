@@ -88,6 +88,12 @@ export const SPAWNS: (experience?: number) => SpawnLocation = (
       y: 30 * SQUARE_WIDTH,
     },
   },
+  "christmas-2026": {
+    default: {
+      x: 30 * SQUARE_WIDTH,
+      y: 30 * SQUARE_WIDTH,
+    },
+  },
   love_island: {
     default: {
       x: 608,

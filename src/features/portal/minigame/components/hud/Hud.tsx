@@ -11,6 +11,7 @@ import { Target } from "./Target";
 import { Difficulty } from "./Difficulty";
 import type { PuzzleDifficulty } from "../../Types";
 import { Timer } from "./Timer";
+import { Prize } from "./Prize";
 
 const _isJoystickActive = (state: PortalMachineState) =>
   state.context.isJoystickActive;
@@ -62,6 +63,7 @@ export const Hud: React.FC = () => {
             <>
               <Target />
               <Timer />
+              <Prize />
               {/* <Lives /> */}
             </>
           )}

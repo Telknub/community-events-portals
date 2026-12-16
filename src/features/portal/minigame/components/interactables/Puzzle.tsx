@@ -14,7 +14,6 @@ import { useSound } from "lib/utils/hooks/useSound";
 
 import { Travel } from "../hud/Travel";
 import { Settings } from "../hud/Settings";
-import type { EventObject } from "xstate";
 
 export interface PuzzleModalData {
   id: number;
@@ -57,7 +56,7 @@ export const Puzzle: React.FC<Props> = ({ onClose, data }) => {
     // The button is disabled at 0, but fast clicks can get here before it re-renders
     if (portalService.getSnapshot().context.resetAttempts <= 0) return;
 
-    portalService.send("USE_RESET");
+    portalService.send({ type: "USE_RESET" });
     PORTAL_SOUNDS.reset.play();
 
     const newPuzzleType =
@@ -94,16 +93,14 @@ export const Puzzle: React.FC<Props> = ({ onClose, data }) => {
   }, [seconds, isCompleted, tick, onFinish]);
 
   useEffect(() => {
-    const onGameOver = (event: EventObject) => {
-      if (event.type === "GAME_OVER" || event.type === "END_GAME_EARLY") {
+    const subscription = portalService.subscribe((snapshot) => {
+      if (!snapshot.matches("playing") && !snapshot.matches("freePlay")) {
         onClose();
       }
-    };
-
-    portalService.onEvent(onGameOver);
+    });
 
     return () => {
-      portalService.off(onGameOver);
+      subscription.unsubscribe();
     };
   }, [portalService, onClose]);
 

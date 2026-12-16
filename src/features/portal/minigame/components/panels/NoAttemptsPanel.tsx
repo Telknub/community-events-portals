@@ -78,7 +78,7 @@ export const NoAttemptsPanel: React.FC = () => {
         </div>
       </div>
       <div className="flex flex-col gap-1">
-        <Button onClick={() => portalService.send("CANCEL_PURCHASE")}>
+        <Button onClick={() => portalService.send({ type: "CANCEL_PURCHASE" })}>
           {t("back")}
         </Button>
         {RESTOCK_ATTEMPTS.map((option, index) => (

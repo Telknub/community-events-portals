@@ -9,7 +9,7 @@ import { Attempts } from "./Attempts";
 import { getAttemptsLeft, isWithinRange } from "../../lib/Utils";
 import { goHome } from "features/portal/lib/portalUtil";
 import type { PortalMachineState } from "../../lib/Machine";
-import { PORTAL_NAME } from "../../constants";
+import { BETA_TESTERS, INITIAL_DATE, PORTAL_NAME } from "../../constants";
 import { decodeToken } from "features/auth/actions/login";
 import { getUrl } from "features/portal/actions/loadPortal";
 // import { hasFeatureAccess } from "lib/flags";
@@ -59,6 +59,9 @@ export const Mission: React.FC<Props> = ({
   const attemptsLeft = getAttemptsLeft(minigame, farmId);
 
   const dateKey = new Date().toISOString().slice(0, 10);
+  const hasEventStarted =
+    dateKey >= INITIAL_DATE ||
+    (farmId !== undefined && BETA_TESTERS.includes(farmId));
 
   const [page, setPage] = React.useState<
     "main" | "achievements" | "guide" | "controls"
@@ -124,6 +127,7 @@ export const Mission: React.FC<Props> = ({
                     <Button
                       className="whitespace-nowrap capitalize"
                       onClick={onFreePlay}
+                      disabled={!hasEventStarted}
                     >
                       {freePlayButtonText}
                     </Button>
@@ -140,6 +144,7 @@ export const Mission: React.FC<Props> = ({
                     <Button
                       className="whitespace-nowrap capitalize"
                       onClick={onConfirm}
+                      disabled={!hasEventStarted}
                     >
                       {confirmButtonText}
                     </Button>

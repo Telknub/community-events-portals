@@ -34,6 +34,10 @@ import {
 } from "../types/tools";
 import { createInitialAgingShed } from "./agingShed";
 import { randomID } from "lib/utils/random";
+import {
+  PORTAL_NAME,
+  PORTAL_TOKEN,
+} from "features/portal/minigame/constants/PortalConstants";
 
 // Our "zoom" factor
 export const PIXEL_SCALE = 2.625;
@@ -474,12 +478,67 @@ export const INITIAL_FARM: GameState = {
 
   minigames: {
     games: {
-      "easter-eggstravaganza": {
-        history: {},
-        highscore: 0,
+      [PORTAL_NAME]: {
+        history: {
+          // "2026-03-30": {
+          //   attempts: 1,
+          //   highscore: 9,
+          //   prizeClaimedAt: 1774809958435,
+          // },
+          "2026-10-23": {
+            attempts: 1,
+            highscore: 14,
+            prizeClaimedAt: new Date("2026-10-22T02:00:00").getTime(),
+          },
+        },
+        highscore: 14,
+        purchases: [
+          // {
+          //   purchasedAt: new Date("2026-07-07T00:00:00").getTime(),
+          //   sfl: 7,
+          //   items: {},
+          // },
+        ],
       },
     },
-    prizes: {},
+    prizes: {
+      [PORTAL_NAME]: {
+        coins: 0,
+        items: {
+          [PORTAL_TOKEN as InventoryItemName]: 1,
+        },
+        wearables: {},
+        score: 1000,
+        tiers: [
+          {
+            score: 45,
+            items: {
+              [PORTAL_TOKEN as InventoryItemName]: 50,
+            },
+          },
+          {
+            score: 90,
+            items: {
+              [PORTAL_TOKEN as InventoryItemName]: 100,
+            },
+          },
+          {
+            score: 135,
+            items: {
+              [PORTAL_TOKEN as InventoryItemName]: 150,
+            },
+          },
+          {
+            score: 180,
+            items: {
+              [PORTAL_TOKEN as InventoryItemName]: 200,
+            },
+          },
+        ],
+        startAt: 1775001600000,
+        endAt: 1775088000000,
+      },
+    },
   },
 
   bounties: {

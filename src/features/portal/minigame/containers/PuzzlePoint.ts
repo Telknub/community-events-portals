@@ -66,9 +66,10 @@ export class PuzzlePoint extends Phaser.GameObjects.Container {
     EventBus.on("hurt-player", (id: number) => {
       if (id === this.id) {
         this.player?.hurt();
-        const lives = this.scene.portalService?.state.context.lives || 0;
+        const lives =
+          this.scene.portalService?.getSnapshot().context.lives || 0;
         if (lives <= 0) {
-          this.scene.portalService?.send("PLAYER_DIED");
+          this.scene.portalService?.send({ type: "PLAYER_DIED" });
         }
       }
     });
@@ -77,8 +78,8 @@ export class PuzzlePoint extends Phaser.GameObjects.Container {
   private openPuzzle() {
     if (
       !this.openedPuzzle &&
-      this.scene.portalService?.state.matches("playing") &&
-      !this.scene.portalService.state.context.pendingRevive
+      this.scene.portalService?.getSnapshot().matches("playing") &&
+      !this.scene.portalService.getSnapshot().context.pendingRevive
     ) {
       this.scene.velocity = 0;
       this.openedPuzzle = true;

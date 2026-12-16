@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { useInterpret } from "@xstate/react";
+import { useActorRef } from "@xstate/react";
 import { type MachineInterpreter, portalMachine } from "./Machine";
 import { RESTOCK_ATTEMPTS, REVIVE_FLOWER_COST } from "../constants";
 import { isUnlimitedAttemptsSfl } from "./Utils";
@@ -15,7 +15,7 @@ export const PortalContext = React.createContext<PortalContext>(
 export const PortalProvider: React.FC<React.PropsWithChildren> = ({
   children,
 }) => {
-  const portalService = useInterpret(
+  const portalService = useActorRef(
     portalMachine,
   ) as unknown as MachineInterpreter;
 
@@ -32,14 +32,17 @@ export const PortalProvider: React.FC<React.PropsWithChildren> = ({
         REVIVE_FLOWER_COST > 0 &&
         event.data.sfl === REVIVE_FLOWER_COST
       ) {
-        portalService.send("PURCHASED_REVIVE", { sfl: event.data.sfl });
+        portalService.send({ type: "PURCHASED_REVIVE", sfl: event.data.sfl });
       } else if (event.data.event === "purchased" && option) {
-        portalService.send("PURCHASED_RESTOCK", { sfl: option.sfl });
+        portalService.send({ type: "PURCHASED_RESTOCK", sfl: option.sfl });
       } else if (
         event.data.event === "purchased" &&
         isUnlimitedAttemptsSfl(event.data.sfl)
       ) {
-        portalService.send("PURCHASED_UNLIMITED", { sfl: event.data.sfl });
+        portalService.send({
+          type: "PURCHASED_UNLIMITED",
+          sfl: event.data.sfl,
+        });
       }
     };
 

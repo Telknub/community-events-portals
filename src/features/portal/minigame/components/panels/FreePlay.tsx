@@ -130,7 +130,7 @@ export const FreePlay: React.FC = () => {
   };
 
   // Ends the attempt: the machine submits the score and shows the winner / loser panel
-  const endGame = () => portalService.send("END_GAME_EARLY");
+  const endGame = () => portalService.send({ type: "END_GAME_EARLY" });
 
   const Current = selected ? PUZZLE_COMPONENTS[selected] : null;
 

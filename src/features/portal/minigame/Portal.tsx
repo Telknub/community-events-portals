@@ -54,7 +54,7 @@ export const Portal: React.FC = () => {
   useEffect(() => {
     // If a player tries to quit while playing, mark it as an attempt
     const handleBeforeUnload = () => {
-      portalService.send("GAME_OVER");
+      portalService.send({ type: "GAME_OVER" });
     };
 
     window.addEventListener("beforeunload", handleBeforeUnload);
@@ -73,7 +73,7 @@ export const Portal: React.FC = () => {
             <Label type="danger">{t("error")}</Label>
             <span className="text-sm my-2">{t("error.wentWrong")}</span>
           </div>
-          <Button onClick={() => portalService.send("RETRY")}>
+          <Button onClick={() => portalService.send({ type: "RETRY" })}>
             {t("retry")}
           </Button>
         </Panel>
@@ -123,11 +123,13 @@ export const Portal: React.FC = () => {
             showScore={false}
             showExitButton={true}
             confirmButtonText={t("minigame.start.ranked")}
-            onConfirm={() => portalService.send("CONTINUE")}
+            onConfirm={() => portalService.send({ type: "CONTINUE" })}
             trainingButtonText={t("minigame.start.training")}
-            onTraining={() => portalService.send("CONTINUE_TRAINING")}
+            onTraining={() => portalService.send({ type: "CONTINUE_TRAINING" })}
             freePlayButtonText={t("minigame.normalMode")}
-            onFreePlay={() => portalService.send("CONTINUE_FREE_PLAY")}
+            onFreePlay={() =>
+              portalService.send({ type: "CONTINUE_FREE_PLAY" })
+            }
           />
         </Modal>
       )}
@@ -142,7 +144,7 @@ export const Portal: React.FC = () => {
             showScore={true}
             showExitButton={true}
             confirmButtonText={""}
-            onConfirm={() => portalService.send("RETRY")}
+            onConfirm={() => portalService.send({ type: "RETRY" })}
           />
         </Modal>
       )}
@@ -166,7 +168,7 @@ export const Portal: React.FC = () => {
             showScore={true}
             showExitButton={true}
             confirmButtonText={""}
-            onConfirm={() => portalService.send("RETRY")}
+            onConfirm={() => portalService.send({ type: "RETRY" })}
           />
         </Modal>
       )}

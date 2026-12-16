@@ -9,9 +9,9 @@ export const GAME_LIVES = 5;
 export const WALKING_SPEED = 80;
 
 // Attempts
-export const INITIAL_DATE = "2025-12-23"; // YYYY-MM-DD
-export const INITIAL_DATE_LEADERBOARD = "2025-12-24"; // YYYY-MM-DD
-export const FINAL_DATE_LEADERBOARD = "2026-01-05"; // YYYY-MM-DD
+export const INITIAL_DATE = "2026-12-21"; // YYYY-MM-DD
+export const INITIAL_DATE_LEADERBOARD = "2026-12-24"; // YYYY-MM-DD
+export const FINAL_DATE_LEADERBOARD = "2027-01-04"; // YYYY-MM-DD
 export const ATTEMPTS_BETA_TESTERS = 100;
 export const UNLIMITED_ATTEMPTS_SFL = 150; // If this value is less than 0, the option disappears
 // Price paid by players holding a wearable from UNLIMITED_ATTEMPTS_DISCOUNT.

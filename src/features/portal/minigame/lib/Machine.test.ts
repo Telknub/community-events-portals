@@ -49,22 +49,26 @@ if (!global.structuredClone) {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { interpret } = require("xstate");
+const { createActor } = require("xstate");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { portalMachine, getRevivedScore } = require("./Machine");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { submitScore } = require("features/portal/lib/portalUtil");
 
 const startPlaying = (overrides: Record<string, unknown> = {}) => {
-  const service = interpret(
-    portalMachine.withContext({
-      ...portalMachine.initialState.context,
-      attemptsLeft: 1,
-      ...overrides,
+  const service = createActor(portalMachine, {
+    snapshot: portalMachine.resolveState({
+      value: "ready",
+      context: {
+        ...portalMachine.config.context,
+        attemptsLeft: 1,
+        ...overrides,
+      },
     }),
-  ).start("ready");
+  });
+  service.start();
 
-  service.send("START");
+  service.send({ type: "START" });
 
   return service;
 };
@@ -84,11 +88,11 @@ describe("portalMachine revive", () => {
     jest.spyOn(Date, "now").mockReturnValue(5000);
     const service = startPlaying();
 
-    service.send("PLAYER_DIED");
+    service.send({ type: "PLAYER_DIED" });
 
-    expect(service.state.matches("playing")).toBe(true);
-    expect(service.state.context.pendingRevive).toBe(true);
-    expect(service.state.context.revivePausedAt).toBe(5000);
+    expect(service.getSnapshot().matches("playing")).toBe(true);
+    expect(service.getSnapshot().context.pendingRevive).toBe(true);
+    expect(service.getSnapshot().context.revivePausedAt).toBe(5000);
     expect(submitScore).not.toHaveBeenCalled();
 
     service.stop();
@@ -97,16 +101,16 @@ describe("portalMachine revive", () => {
   it("restores lives, shifts the timer and cuts the score after the purchase", () => {
     const now = jest.spyOn(Date, "now").mockReturnValue(1000);
     const service = startPlaying();
-    service.send("GAIN_POINTS", { points: 10 });
-    const endAt = service.state.context.endAt;
+    service.send({ type: "GAIN_POINTS", points: 10 });
+    const endAt = service.getSnapshot().context.endAt;
 
-    service.send("LOSE_LIFE");
+    service.send({ type: "LOSE_LIFE" });
     now.mockReturnValue(1000);
-    service.send("PLAYER_DIED");
+    service.send({ type: "PLAYER_DIED" });
     now.mockReturnValue(4000);
-    service.send("PURCHASED_REVIVE", { sfl: 4 });
+    service.send({ type: "PURCHASED_REVIVE", sfl: 4 });
 
-    const { context } = service.state;
+    const { context } = service.getSnapshot();
     expect(context.pendingRevive).toBe(false);
     expect(context.revivePausedAt).toBeUndefined();
     expect(context.revivesUsed).toBe(1);
@@ -121,33 +125,33 @@ describe("portalMachine revive", () => {
   it("ignores a revive purchase when no revive is pending", () => {
     const service = startPlaying();
 
-    service.send("PURCHASED_REVIVE", { sfl: 4 });
+    service.send({ type: "PURCHASED_REVIVE", sfl: 4 });
 
-    expect(service.state.context.revivesUsed).toBe(0);
+    expect(service.getSnapshot().context.revivesUsed).toBe(0);
 
     service.stop();
   });
 
   it("ignores a revive purchase with the wrong amount", () => {
     const service = startPlaying();
-    service.send("PLAYER_DIED");
+    service.send({ type: "PLAYER_DIED" });
 
-    service.send("PURCHASED_REVIVE", { sfl: 3 });
+    service.send({ type: "PURCHASED_REVIVE", sfl: 3 });
 
-    expect(service.state.context.pendingRevive).toBe(true);
-    expect(service.state.context.revivesUsed).toBe(0);
+    expect(service.getSnapshot().context.pendingRevive).toBe(true);
+    expect(service.getSnapshot().context.revivesUsed).toBe(0);
 
     service.stop();
   });
 
   it("ends the run on the next death once the revive limit is reached", () => {
     const service = startPlaying();
-    service.send("PLAYER_DIED");
-    service.send("PURCHASED_REVIVE", { sfl: 4 });
+    service.send({ type: "PLAYER_DIED" });
+    service.send({ type: "PURCHASED_REVIVE", sfl: 4 });
 
-    service.send("PLAYER_DIED");
+    service.send({ type: "PLAYER_DIED" });
 
-    expect(service.state.matches("playing")).toBe(false);
+    expect(service.getSnapshot().matches("playing")).toBe(false);
     expect(submitScore).toHaveBeenCalledTimes(1);
 
     service.stop();
@@ -155,13 +159,13 @@ describe("portalMachine revive", () => {
 
   it("submits the score and clears the revive state when the player declines", () => {
     const service = startPlaying();
-    service.send("PLAYER_DIED");
+    service.send({ type: "PLAYER_DIED" });
 
-    service.send("GAME_OVER");
+    service.send({ type: "GAME_OVER" });
 
-    expect(service.state.matches("playing")).toBe(false);
-    expect(service.state.context.pendingRevive).toBe(false);
-    expect(service.state.context.revivePausedAt).toBeUndefined();
+    expect(service.getSnapshot().matches("playing")).toBe(false);
+    expect(service.getSnapshot().context.pendingRevive).toBe(false);
+    expect(service.getSnapshot().context.revivePausedAt).toBeUndefined();
     expect(submitScore).toHaveBeenCalledTimes(1);
 
     service.stop();
@@ -169,9 +173,9 @@ describe("portalMachine revive", () => {
 
   it("submits the score as ranked when the run ends in the map mode", () => {
     const service = startPlaying();
-    service.send("GAIN_POINTS", { points: 3 });
+    service.send({ type: "GAIN_POINTS", points: 3 });
 
-    service.send("GAME_OVER");
+    service.send({ type: "GAME_OVER" });
 
     expect(submitScore).toHaveBeenCalledWith({ score: 3, ranked: true });
 
@@ -180,9 +184,9 @@ describe("portalMachine revive", () => {
 
   it("submits the score as ranked when the map run is ended early", () => {
     const service = startPlaying();
-    service.send("GAIN_POINTS", { points: 2 });
+    service.send({ type: "GAIN_POINTS", points: 2 });
 
-    service.send("END_GAME_EARLY");
+    service.send({ type: "END_GAME_EARLY" });
 
     expect(submitScore).toHaveBeenCalledWith({ score: 2, ranked: true });
 
@@ -190,16 +194,20 @@ describe("portalMachine revive", () => {
   });
 
   it("submits the score as not ranked in free play", () => {
-    const service = interpret(
-      portalMachine.withContext({
-        ...portalMachine.initialState.context,
-        attemptsLeft: 1,
-        isFreePlay: true,
+    const service = createActor(portalMachine, {
+      snapshot: portalMachine.resolveState({
+        value: "freePlay",
+        context: {
+          ...portalMachine.config.context,
+          attemptsLeft: 1,
+          isFreePlay: true,
+        },
       }),
-    ).start("freePlay");
-    service.send("GAIN_POINTS", { points: 4 });
+    });
+    service.start();
+    service.send({ type: "GAIN_POINTS", points: 4 });
 
-    service.send("END_GAME_EARLY");
+    service.send({ type: "END_GAME_EARLY" });
 
     expect(submitScore).toHaveBeenCalledWith({ score: 4, ranked: false });
 
@@ -209,10 +217,10 @@ describe("portalMachine revive", () => {
   it("never offers a revive in training mode", () => {
     const service = startPlaying({ isTraining: true });
 
-    service.send("PLAYER_DIED");
+    service.send({ type: "PLAYER_DIED" });
 
-    expect(service.state.context.pendingRevive).toBe(false);
-    expect(service.state.matches("playing")).toBe(false);
+    expect(service.getSnapshot().context.pendingRevive).toBe(false);
+    expect(service.getSnapshot().matches("playing")).toBe(false);
 
     service.stop();
   });

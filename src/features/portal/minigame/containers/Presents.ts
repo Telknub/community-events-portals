@@ -191,7 +191,7 @@ export class Present extends Phaser.GameObjects.Sprite {
     if (this.hitsPlayer(player)) {
       this.fallTween?.stop();
       this.scene.sound.play("giftCatch", { volume: 0.5 });
-      this.scene.portalService?.send("GAIN_POINTS");
+      this.scene.portalService?.send({ type: "GAIN_POINTS" });
       this.finish();
     }
   }

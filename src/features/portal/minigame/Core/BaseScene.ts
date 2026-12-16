@@ -312,7 +312,8 @@ export abstract class BaseScene extends Phaser.Scene {
         this.initialiseControls();
       }
 
-      const from = this.mmoService?.state.context.previousSceneId as SceneId;
+      const from = this.mmoService?.getSnapshot().context
+        .previousSceneId as SceneId;
 
       let spawn = this.options.player.spawn;
 
@@ -619,7 +620,8 @@ export abstract class BaseScene extends Phaser.Scene {
 
   public initialiseMMO() {
     if (this.options.mmo.url && this.options.mmo.serverId) {
-      this.mmoService?.send("CONNECT", {
+      this.mmoService?.send({
+        type: "CONNECT",
         url: this.options.mmo.url,
         serverId: this.options.mmo.serverId,
       });
@@ -1190,16 +1192,14 @@ export abstract class BaseScene extends Phaser.Scene {
     server.state.players.forEach((player, sessionId) => {
       if (this.playerEntities[sessionId]) {
         const nameTag = this.playerEntities[sessionId].getByName("nameTag") as
-          | Phaser.GameObjects.Text
-          | undefined;
+          Phaser.GameObjects.Text | undefined;
 
         if (nameTag && player.username && nameTag.text !== player.username) {
           nameTag.setText(player.username);
         }
       } else if (sessionId === server.sessionId) {
         const nameTag = this.currentPlayer?.getByName("nameTag") as
-          | Phaser.GameObjects.Text
-          | undefined;
+          Phaser.GameObjects.Text | undefined;
 
         if (nameTag && player.username && nameTag.text !== player.username) {
           nameTag.setText(player.username);
@@ -1210,8 +1210,7 @@ export abstract class BaseScene extends Phaser.Scene {
 
   checkAndUpdateNameColor(entity: BumpkinContainer, color: string) {
     const nameTag = entity.getByName("nameTag") as
-      | Phaser.GameObjects.Text
-      | undefined;
+      Phaser.GameObjects.Text | undefined;
 
     if (nameTag && nameTag.style.color !== color) {
       nameTag.setColor(color);
@@ -1397,7 +1396,8 @@ export abstract class BaseScene extends Phaser.Scene {
       // this.registry.get("navigate")(`/world/${warpTo}`);
 
       // this.mmoService?.state.context.server?.send(0, { sceneId: warpTo });
-      this.mmoService?.send("SWITCH_SCENE", {
+      this.mmoService?.send({
+        type: "SWITCH_SCENE",
         sceneId: warpTo,
         playerCoordinates: {
           x: spawn.x,

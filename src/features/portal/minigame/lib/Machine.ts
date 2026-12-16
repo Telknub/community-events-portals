@@ -1,5 +1,11 @@
 import { OFFLINE_FARM } from "features/game/lib/landData";
-import { assign, createMachine, type Interpreter, type State } from "xstate";
+import {
+  type ActorRefFrom,
+  type SnapshotFrom,
+  assign,
+  fromPromise,
+  setup,
+} from "xstate";
 import { CONFIG } from "lib/config";
 import { decodeToken } from "features/auth/actions/login";
 import {
@@ -74,7 +80,7 @@ type PurchaseReviveEvent = {
 
 type GainPointsEvent = {
   type: "GAIN_POINTS";
-  points: number;
+  points?: number;
 };
 
 type LoseLifeEvent = {
@@ -140,14 +146,9 @@ export type PortalState = {
   context: Context;
 };
 
-export type MachineInterpreter = Interpreter<
-  Context,
-  any,
-  PortalEvent,
-  PortalState
->;
+export type MachineInterpreter = ActorRefFrom<typeof portalMachine>;
 
-export type PortalMachineState = State<Context, PortalEvent, PortalState>;
+export type PortalMachineState = SnapshotFrom<typeof portalMachine>;
 
 const VALIDATIONS = {};
 
@@ -167,43 +168,96 @@ const canRevive = (context: Context) =>
   context.revivesUsed < REVIVE_MAX_PER_RUN &&
   !context.pendingRevive;
 
-const gameOverActions = assign({
-  ...REVIVE_RESET,
-  lastScore: (context: Context) => {
-    if (context.isTraining) return context.lastScore;
-    return context.score;
-  },
-  state: (context: Context) => {
-    if (context.isTraining) return context.state;
-    submitScore({ score: context.score, ranked: !context.isFreePlay });
-    return submitMinigameScore({
-      state: context.state as GameState,
-      action: {
-        type: "minigame.scoreSubmitted",
-        score: Math.round(context.score),
-        id: PORTAL_NAME,
-      },
-    });
-  },
-}) as any;
-
-const resetGameTransition = {
-  RETRY: {
-    target: "starting",
-    actions: assign({
-      score: () => 0,
-      lives: () => GAME_LIVES,
-      endAt: () => 0,
-      validations: () => structuredClone(VALIDATIONS),
-      resetAttempts: () => RESET_ATTEMPTS,
-      difficulty: () => "easy",
-      isFreePlay: () => false,
-      ...REVIVE_RESET,
-    }) as any,
-  },
+const submitRunScore = (context: Context, ranked: boolean) => {
+  submitScore({ score: context.score, ranked });
+  return submitMinigameScore({
+    state: context.state as GameState,
+    action: {
+      type: "minigame.scoreSubmitted",
+      score: Math.round(context.score),
+      id: PORTAL_NAME,
+    },
+  });
 };
 
-export const portalMachine = createMachine<Context, PortalEvent, PortalState>({
+const purchaseItem = (context: Context, sfl: number) =>
+  purchaseMinigameItem({
+    state: context.state as GameState,
+    action: {
+      id: PORTAL_NAME,
+      sfl,
+      type: "minigame.itemPurchased",
+      items: {},
+    },
+  });
+
+const startRunAttempt = (context: Context) => {
+  startAttempt();
+  return startMinigameAttempt({
+    state: context.state as GameState,
+    action: {
+      type: "minigame.attemptStarted",
+      id: PORTAL_NAME,
+    },
+  });
+};
+
+export const portalMachine = setup({
+  types: {} as {
+    context: Context;
+    events: PortalEvent;
+  },
+  actors: {
+    loadPortalGame: fromPromise(
+      async ({ input }: { input: { context: Context } }) => {
+        const { context } = input;
+
+        if (!getUrl()) {
+          return {
+            game: OFFLINE_FARM,
+            farmId: 0,
+            attemptsLeft: FREE_DAILY_ATTEMPTS,
+          };
+        }
+
+        const { farmId } = decodeToken(context.jwt as string);
+
+        const { game } = await loadPortal({
+          portalId: CONFIG.PORTAL_APP,
+          token: context.jwt as string,
+        });
+
+        const minigame = game.minigames.games[PORTAL_NAME];
+        const attemptsLeft = getAttemptsLeft(minigame, farmId);
+
+        return { game, farmId, attemptsLeft };
+      },
+    ),
+  },
+  actions: {
+    applyGameOver: assign(({ context }) => ({
+      ...REVIVE_RESET,
+      lastScore: context.isTraining ? context.lastScore : context.score,
+      state: context.isTraining
+        ? context.state
+        : submitRunScore(context, !context.isFreePlay),
+    })),
+    applyFreePlayGameOver: assign(({ context }) => ({
+      lastScore: context.score,
+      state: submitRunScore(context, false),
+    })),
+    resetRun: assign(() => ({
+      score: 0,
+      lives: GAME_LIVES,
+      endAt: 0,
+      validations: structuredClone(VALIDATIONS) as Record<string, boolean>,
+      resetAttempts: RESET_ATTEMPTS,
+      difficulty: "easy" as PuzzleDifficulty,
+      isFreePlay: false,
+      ...REVIVE_RESET,
+    })),
+  },
+}).createMachine({
   id: "portalMachine",
   initial: "initialising",
   context: {
@@ -224,33 +278,15 @@ export const portalMachine = createMachine<Context, PortalEvent, PortalState>({
     ...REVIVE_RESET,
     validations: structuredClone(VALIDATIONS),
 
-    // Portal minigame
     resetAttempts: RESET_ATTEMPTS,
     difficulty: "easy",
   },
   on: {
     SET_JOYSTICK_ACTIVE: {
       actions: assign({
-        isJoystickActive: (_: Context, event: SetJoystickActiveEvent) => {
-          return event.isJoystickActive;
-        },
+        isJoystickActive: ({ event }) => event.isJoystickActive,
       }),
     },
-    // UNLOCKED_ACHIEVEMENTS: {
-    //   actions: assign({
-    //     state: (context: Context, event: UnlockAchievementsEvent) => {
-    //       achievementsUnlocked({ achievementNames: event.achievementNames });
-    //       return unlockMinigameAchievements({
-    //         state: context.state as GameState,
-    //         action: {
-    //           type: "minigame.achievementsUnlocked",
-    //           id: PORTAL_NAME,
-    //           achievementNames: event.achievementNames,
-    //         },
-    //       });
-    //     },
-    //   }),
-    // },
   },
   states: {
     initialising: {
@@ -258,7 +294,7 @@ export const portalMachine = createMachine<Context, PortalEvent, PortalState>({
         {
           target: "unauthorised",
           // TODO: Also validate token
-          cond: (context) => !!CONFIG.API_URL && !context.jwt,
+          guard: ({ context }) => !!CONFIG.API_URL && !context.jwt,
         },
         {
           target: "loading",
@@ -268,31 +304,15 @@ export const portalMachine = createMachine<Context, PortalEvent, PortalState>({
     loading: {
       id: "loading",
       invoke: {
-        src: async (context) => {
-          if (!getUrl()) {
-            return { game: OFFLINE_FARM, attemptsLeft: FREE_DAILY_ATTEMPTS };
-          }
-
-          const { farmId } = decodeToken(context.jwt as string);
-
-          // Load the game data
-          const { game } = await loadPortal({
-            portalId: CONFIG.PORTAL_APP,
-            token: context.jwt as string,
-          });
-
-          const minigame = game.minigames.games[PORTAL_NAME];
-          const attemptsLeft = getAttemptsLeft(minigame, farmId);
-
-          return { game, farmId, attemptsLeft };
-        },
+        src: "loadPortalGame",
+        input: ({ context }) => ({ context }),
         onDone: [
           {
             target: "introduction",
             actions: assign({
-              state: (_: Context, event) => event.data.game,
-              id: (_: Context, event) => event.data.farmId,
-              attemptsLeft: (_: Context, event) => event.data.attemptsLeft,
+              state: ({ event }) => event.output.game,
+              id: ({ event }) => event.output.farmId ?? 0,
+              attemptsLeft: ({ event }) => event.output.attemptsLeft,
             }),
           },
         ],
@@ -310,33 +330,15 @@ export const portalMachine = createMachine<Context, PortalEvent, PortalState>({
         PURCHASED_RESTOCK: {
           target: "introduction",
           actions: assign({
-            state: (context: Context, event: PurchaseRestockEvent) =>
-              purchaseMinigameItem({
-                state: context.state as GameState,
-                action: {
-                  id: PORTAL_NAME,
-                  sfl: event.sfl,
-                  type: "minigame.itemPurchased",
-                  items: {},
-                },
-              }),
+            state: ({ context, event }) => purchaseItem(context, event.sfl),
           }),
         },
         PURCHASED_UNLIMITED: {
           target: "introduction",
-          cond: (context: Context, event: PurchaseUnlimitedEvent) =>
+          guard: ({ context, event }) =>
             event.sfl === getUnlimitedAttemptsSfl(context.state?.wardrobe),
           actions: assign({
-            state: (context: Context, event: PurchaseUnlimitedEvent) =>
-              purchaseMinigameItem({
-                state: context.state as GameState,
-                action: {
-                  id: PORTAL_NAME,
-                  sfl: event.sfl,
-                  type: "minigame.itemPurchased",
-                  items: {},
-                },
-              }),
+            state: ({ context, event }) => purchaseItem(context, event.sfl),
           }),
         },
       },
@@ -346,7 +348,7 @@ export const portalMachine = createMachine<Context, PortalEvent, PortalState>({
       always: [
         {
           target: "noAttempts",
-          cond: (context) => {
+          guard: ({ context }) => {
             if (context.isTraining) return false;
             const farmId = !getUrl()
               ? 0
@@ -360,7 +362,7 @@ export const portalMachine = createMachine<Context, PortalEvent, PortalState>({
           // Free play is its own mode: it never goes through "ready"/"playing"
           // (no map, no global timer, no lives).
           target: "freePlay",
-          cond: (context) => context.isFreePlay,
+          guard: ({ context }) => context.isFreePlay,
         },
         {
           target: "ready",
@@ -375,7 +377,6 @@ export const portalMachine = createMachine<Context, PortalEvent, PortalState>({
           actions: assign({
             isTraining: false,
             isFreePlay: false,
-            state: (context: Context) => context.state,
           }),
         },
         CONTINUE_TRAINING: {
@@ -383,7 +384,6 @@ export const portalMachine = createMachine<Context, PortalEvent, PortalState>({
           actions: assign({
             isTraining: true,
             isFreePlay: false,
-            state: (context: Context) => context.state,
           }),
         },
         // Free play: a separate mode (state "freePlay"). It still counts as an attempt and
@@ -393,7 +393,6 @@ export const portalMachine = createMachine<Context, PortalEvent, PortalState>({
           actions: assign({
             isTraining: false,
             isFreePlay: true,
-            state: (context: Context) => context.state,
           }),
         },
       },
@@ -403,30 +402,24 @@ export const portalMachine = createMachine<Context, PortalEvent, PortalState>({
       on: {
         START: {
           target: "playing",
-          actions: assign({
-            endAt: () => Date.now() + GAME_SECONDS * 1000,
+          actions: assign(({ context }) => ({
+            endAt: Date.now() + GAME_SECONDS * 1000,
             score: 0,
             lives: GAME_LIVES,
-            validations: structuredClone(VALIDATIONS),
+            validations: structuredClone(VALIDATIONS) as Record<
+              string,
+              boolean
+            >,
             ...REVIVE_RESET,
-            resetAttempts: () => RESET_ATTEMPTS,
-            difficulty: () => "easy",
-            state: (context: Context) => {
-              if (context.isTraining) return context.state;
-              startAttempt();
-              return startMinigameAttempt({
-                state: context.state as GameState,
-                action: {
-                  type: "minigame.attemptStarted",
-                  id: PORTAL_NAME,
-                },
-              });
-            },
-            attemptsLeft: (context: Context) => {
-              if (context.isTraining) return context.attemptsLeft;
-              return context.attemptsLeft - 1;
-            },
-          }),
+            resetAttempts: RESET_ATTEMPTS,
+            difficulty: "easy" as PuzzleDifficulty,
+            state: context.isTraining
+              ? context.state
+              : startRunAttempt(context),
+            attemptsLeft: context.isTraining
+              ? context.attemptsLeft
+              : context.attemptsLeft - 1,
+          })),
         },
       },
     },
@@ -435,190 +428,110 @@ export const portalMachine = createMachine<Context, PortalEvent, PortalState>({
       on: {
         GAIN_POINTS: {
           actions: assign({
-            score: (context: Context, event: GainPointsEvent) => {
-              const { points = 1 } = event;
-              return context.score + points;
-            },
+            score: ({ context, event }) => context.score + (event.points ?? 1),
           }),
         },
         LOSE_LIFE: {
           actions: assign({
-            lives: (context: Context) => {
-              return context.lives - 1;
-            },
+            lives: ({ context }) => context.lives - 1,
           }),
         },
         SET_VALIDATIONS: {
           actions: assign({
-            validations: (context: Context, event: SetValidationsEvent) => {
-              return {
-                ...context.validations,
-                [event.validation]: true,
-              };
-            },
+            validations: ({ context, event }) => ({
+              ...context.validations,
+              [event.validation]: true,
+            }),
           }),
         },
         USE_RESET: {
-          cond: (context: Context) => context.resetAttempts > 0,
+          guard: ({ context }) => context.resetAttempts > 0,
           actions: assign({
-            resetAttempts: (context: Context) => {
-              return context.resetAttempts - 1;
-            },
+            resetAttempts: ({ context }) => context.resetAttempts - 1,
           }),
         },
         USE_POWER: {
-          actions: assign((context: Context, event: UsePowerEvent) => {
+          actions: assign(({ context, event }) => {
             if (event.power === "reset") {
-              return {
-                resetAttempts: context.resetAttempts + 1,
-              };
-            } else if (event.power === "life") {
-              return {
-                lives: context.lives + 1,
-              };
+              return { resetAttempts: context.resetAttempts + 1 };
             }
-            return context;
+            if (event.power === "life") {
+              return { lives: context.lives + 1 };
+            }
+            return {};
           }),
         },
         SET_DIFFICULTY: {
           actions: assign({
-            difficulty: (context: Context, event: SetDifficultyEvent) => {
-              return event.difficulty;
-            },
+            difficulty: ({ event }) => event.difficulty,
           }),
         },
         END_GAME_EARLY: {
-          actions: assign({
+          actions: assign(({ context }) => ({
             ...REVIVE_RESET,
-            endAt: () => Date.now(),
-            lastScore: (context: Context) => {
-              if (context.isTraining) return context.lastScore;
-              return context.score;
-            },
-            state: (context: Context) => {
-              if (context.isTraining) return context.state;
-              submitScore({
-                score: context.score,
-                ranked: !context.isFreePlay,
-              });
-              return submitMinigameScore({
-                state: context.state as GameState,
-                action: {
-                  type: "minigame.scoreSubmitted",
-                  score: Math.round(context.score),
-                  id: PORTAL_NAME,
-                },
-              });
-            },
-          }),
+            endAt: Date.now(),
+            lastScore: context.isTraining ? context.lastScore : context.score,
+            state: context.isTraining
+              ? context.state
+              : submitRunScore(context, !context.isFreePlay),
+          })),
           target: "gameOver",
         },
         GAME_OVER: {
           target: "gameOver",
-          actions: gameOverActions,
+          actions: "applyGameOver",
         },
         PLAYER_DIED: [
           {
-            cond: canRevive,
+            guard: ({ context }) => canRevive(context),
             actions: assign({
               pendingRevive: true,
               revivePausedAt: () => Date.now(),
-            }) as any,
+            }),
           },
           {
             target: "gameOver",
-            actions: gameOverActions,
+            actions: "applyGameOver",
           },
         ],
         PURCHASED_REVIVE: {
-          cond: (context: Context, event: PurchaseReviveEvent) =>
+          guard: ({ context, event }) =>
             context.pendingRevive && event.sfl === REVIVE_FLOWER_COST,
-          actions: assign(
-            (
-              context: Context,
-              event: PurchaseReviveEvent,
-            ): Partial<Context> => ({
-              state: purchaseMinigameItem({
-                state: context.state as GameState,
-                action: {
-                  id: PORTAL_NAME,
-                  sfl: event.sfl,
-                  type: "minigame.itemPurchased",
-                  items: {},
-                },
-              }),
-              endAt:
-                context.endAt +
-                (Date.now() - (context.revivePausedAt ?? Date.now())),
-              lives: GAME_LIVES,
-              score: getRevivedScore(context.score),
-              pendingRevive: false,
-              revivePausedAt: undefined,
-              revivesUsed: context.revivesUsed + 1,
-            }),
-          ) as any,
+          actions: assign(({ context, event }) => ({
+            state: purchaseItem(context, event.sfl),
+            endAt:
+              context.endAt +
+              (Date.now() - (context.revivePausedAt ?? Date.now())),
+            lives: GAME_LIVES,
+            score: getRevivedScore(context.score),
+            pendingRevive: false,
+            revivePausedAt: undefined,
+            revivesUsed: context.revivesUsed + 1,
+          })),
         },
       },
     },
 
     freePlay: {
       // Same attempt accounting as the normal START (never used with isTraining)
-      entry: assign({
-        score: () => 0,
-        state: (context: Context) => {
-          startAttempt();
-          return startMinigameAttempt({
-            state: context.state as GameState,
-            action: {
-              type: "minigame.attemptStarted",
-              id: PORTAL_NAME,
-            },
-          });
-        },
-        attemptsLeft: (context: Context) => context.attemptsLeft - 1,
-      }),
+      entry: assign(({ context }) => ({
+        score: 0,
+        state: startRunAttempt(context),
+        attemptsLeft: context.attemptsLeft - 1,
+      })),
       on: {
         GAIN_POINTS: {
           actions: assign({
-            score: (context: Context, event: GainPointsEvent) => {
-              const { points = 1 } = event;
-              return context.score + points;
-            },
+            score: ({ context, event }) => context.score + (event.points ?? 1),
           }),
         },
         END_GAME_EARLY: {
           target: "gameOver",
-          actions: assign({
-            lastScore: (context: Context) => context.score,
-            state: (context: Context) => {
-              submitScore({ score: context.score, ranked: false });
-              return submitMinigameScore({
-                state: context.state as GameState,
-                action: {
-                  type: "minigame.scoreSubmitted",
-                  score: Math.round(context.score),
-                  id: PORTAL_NAME,
-                },
-              });
-            },
-          }),
+          actions: "applyFreePlayGameOver",
         },
         GAME_OVER: {
           target: "gameOver",
-          actions: assign({
-            lastScore: (context: Context) => context.score,
-            state: (context: Context) => {
-              submitScore({ score: context.score, ranked: false });
-              return submitMinigameScore({
-                state: context.state as GameState,
-                action: {
-                  type: "minigame.scoreSubmitted",
-                  score: Math.round(context.score),
-                  id: PORTAL_NAME,
-                },
-              });
-            },
-          }),
+          actions: "applyFreePlayGameOver",
         },
       },
     },
@@ -627,26 +540,16 @@ export const portalMachine = createMachine<Context, PortalEvent, PortalState>({
       always: [
         {
           target: "introduction",
-          cond: (context) => {
-            return context.isTraining;
-          },
+          guard: ({ context }) => context.isTraining,
         },
         {
           // they have already completed the mission before
           target: "complete",
-          cond: () => {
-            // const dateKey = new Date().toISOString().slice(0, 10);
-
-            // const minigame = context.state?.minigames.games[PORTAL_NAME];
-            // const history = minigame?.history ?? {};
-
-            // return !!history[dateKey]?.prizeClaimedAt;
-            return false;
-          },
+          guard: () => false,
         },
         {
           target: "winner",
-          cond: (context) => {
+          guard: ({ context }) => {
             const prize = context.state?.minigames.prizes[PORTAL_NAME];
             if (!prize) {
               return false;
@@ -662,15 +565,15 @@ export const portalMachine = createMachine<Context, PortalEvent, PortalState>({
     },
 
     winner: {
-      on: resetGameTransition,
+      on: { RETRY: { target: "starting", actions: "resetRun" } },
     },
 
     loser: {
-      on: resetGameTransition,
+      on: { RETRY: { target: "starting", actions: "resetRun" } },
     },
 
     complete: {
-      on: resetGameTransition,
+      on: { RETRY: { target: "starting", actions: "resetRun" } },
     },
 
     error: {

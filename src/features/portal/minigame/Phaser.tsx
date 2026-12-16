@@ -13,7 +13,7 @@ import { Context } from "features/game/GameProvider";
 
 import { Preloader } from "features/world/scenes/Preloader";
 import { PortalContext } from "./lib/PortalProvider";
-import { useActor, useInterpret } from "@xstate/react";
+import { useActorRef, useSelector } from "@xstate/react";
 import { Scene } from "./Scene";
 import { NPCModals } from "./components/npcs/NPCModals";
 import { InteractableModals } from "./components/interactables/InteractableModals";
@@ -21,16 +21,16 @@ import { PORTAL_NAME } from "./constants";
 
 export const Phaser: React.FC = () => {
   const { portalService } = useContext(PortalContext);
-  const [portalState] = useActor(portalService);
+  const portalState = useSelector(portalService, (s) => s);
 
   const { authService } = useContext(AuthProvider.Context);
-  const [authState] = useActor(authService);
+  const authState = useSelector(authService, (s) => s);
 
   const { gameService } = useContext(Context);
-  const [gameState] = useActor(gameService);
+  const gameState = useSelector(gameService, (s) => s);
 
-  const mmoService = useInterpret(mmoMachine, {
-    context: {
+  const mmoService = useActorRef(mmoMachine, {
+    input: {
       jwt: authState.context.user.rawToken,
       farmId: gameState.context.farmId,
       bumpkin: gameState.context.state.bumpkin,

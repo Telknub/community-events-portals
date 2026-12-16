@@ -89,7 +89,7 @@ export const Travel: React.FC = () => {
         messages={[t("minigame.endGameConfirmation")]}
         onCancel={() => setShowExitConfirmation(false)}
         onConfirm={() => {
-          portalService.send("END_GAME_EARLY");
+          portalService.send({ type: "GAME_OVER" });
           setShowExitConfirmation(false);
         }}
         confirmButtonLabel={t("minigame.endGame")}

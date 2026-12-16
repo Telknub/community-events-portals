@@ -76,7 +76,7 @@ export const RevivePanel: React.FC = () => {
             )}
           </div>
           <div className="flex gap-1">
-            <Button onClick={() => portalService.send("GAME_OVER")}>
+            <Button onClick={() => portalService.send({ type: "GAME_OVER" })}>
               {`${t("exit")} ${t("minigame.reviveExitScore", { score })}`}
             </Button>
             <Button

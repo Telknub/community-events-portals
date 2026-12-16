@@ -1,5 +1,6 @@
 import ENGLISH_TERMS from "./dictionary.json";
-import type { TranslationKeys } from "./types";
+import MINIGAME_TERMS from "features/portal/minigame/i18n/dictionaryMinigame.json";
+import { MINIGAME_TRANSLATION_NAMESPACE, type TranslationKeys } from "./types";
 
 import britishFlag from "assets/sfts/flags/british_flag.webp";
 import usaFlag from "assets/sfts/flags/usa_flag.webp";
@@ -125,7 +126,7 @@ export const LANGUAGE_DETAILS: Record<LanguageCode, LanguageDetails> = {
 export const resources: Partial<
   Record<LanguageCode, { translation: TranslationResource }>
 > = {
-  en: { translation: ENGLISH_TERMS },
+  en: { translation: withMinigameTerms(ENGLISH_TERMS) },
 };
 
 type LazyLanguageCode = Exclude<LanguageCode, "en">;
