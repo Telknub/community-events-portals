@@ -28,7 +28,7 @@
   "endGameConfirmation": "Are you sure you want to end the game early?",
   "eventToken": "{{token}} x Christmas Token 2025",
   "flowerRequired": "FLOWER required",
-  "freePlay.description": "Pick any puzzle. The first time you complete a puzzle at a difficulty you earn points (Easy 1, Medium 2, Hard 3, Expert 4, Master 5, Insane 10). Each difficulty unlocks after you complete the previous one of the same puzzle. Green marker = completed, red = not yet. Ending the game submits your score.",
+  "freePlay.description": "Pick any puzzle. The first time you complete a puzzle at a difficulty you earn points (Easy 1, Medium 2, Hard 3, Expert 5, Master 7, Insane 10). Each difficulty unlocks after you complete the previous one of the same puzzle. Green marker = completed, red = not yet. Ending the game submits your score.",
   "freePlay.endConfirmation": "End the attempt and submit your score?",
   "freePlay.locked": "Locked",
   "freePlay.nextLevel": "Next level",

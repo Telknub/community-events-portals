@@ -108,10 +108,31 @@ export const FreePlay: React.FC = () => {
     setElapsed(0);
     setSolved(false);
   };
+  /** After Insane: back to the puzzle list with Easy already selected. */
+  const toMenuEasy = () => {
+    setDifficulty(LEVELS[0]);
+    toMenu();
+  };
   const nextLevel = () => {
     setDifficulty(nextLevelOf(difficulty));
     newRound();
   };
+
+  // Enter or Z on the "solved" panel: next difficulty, or back to the menu on Easy after Insane.
+  // Re-subscribes every render, so it always sees the current difficulty.
+  useEffect(() => {
+    if (!selected || !solved) return;
+    const onKey = (e: KeyboardEvent) => {
+      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if ((key !== "Enter" && key !== "z") || e.repeat) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault(); // keeps Enter from also clicking a focused button
+      if (difficulty === LEVELS[LEVELS.length - 1]) toMenuEasy();
+      else nextLevel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   const onSolved = () => {
     if (counted.current || !selected) return;
@@ -136,12 +157,15 @@ export const FreePlay: React.FC = () => {
 
   if (Current && selected) {
     const next = nextLevelOf(difficulty);
+    const isLastLevel = difficulty === LEVELS[LEVELS.length - 1]; // Insane
+    // After solving Insane, every way back to the menu lands on Easy
+    const leave = solved && isLastLevel ? toMenuEasy : toMenu;
     return (
-      <FreePlayContext.Provider value={{ onMenu: toMenu }}>
+      <FreePlayContext.Provider value={{ onMenu: leave }}>
         <div style={{ position: "fixed", inset: 0, zIndex: 1100 }}>
           <Current
             key={`${selected}-${difficulty}-${round}`}
-            onClose={toMenu}
+            onClose={leave}
             onComplete={onSolved}
             onReset={newRound}
             difficulty={difficulty as PuzzleDifficulty}
@@ -160,35 +184,49 @@ export const FreePlay: React.FC = () => {
                     })
                   : t("minigame.freePlay.solvedRepeat", { time: fmt(elapsed) })}
               </Label>
-              <div className="flex flex-row gap-3 items-stretch">
-                <div className="flex flex-col gap-1">
+              {isLastLevel ? (
+                // Insane solved: no "next level"; Menu (right) goes back to the list on Easy
+                <div className="flex flex-row gap-3 items-center">
                   <Marked done={!!done[doneKey(selected, difficulty)]}>
-                    <Button
-                      className="text-xs py-0 whitespace-nowrap"
-                      onClick={newRound}
-                    >
+                    <Button className="whitespace-nowrap" onClick={newRound}>
                       {t("minigame.freePlay.playAgain")}
                     </Button>
                   </Marked>
-                  <Button className="whitespace-nowrap" onClick={toMenu}>
+                  <Button className="whitespace-nowrap" onClick={toMenuEasy}>
                     {t("minigame.menu")}
                   </Button>
                 </div>
-                <Marked
-                  done={!!done[doneKey(selected, next)]}
-                  className="flex self-stretch"
-                >
-                  <Button
-                    className="h-full whitespace-nowrap"
-                    onClick={nextLevel}
+              ) : (
+                <div className="flex flex-row gap-3 items-stretch">
+                  <div className="flex flex-col gap-1">
+                    <Marked done={!!done[doneKey(selected, difficulty)]}>
+                      <Button
+                        className="text-xs py-0 whitespace-nowrap"
+                        onClick={newRound}
+                      >
+                        {t("minigame.freePlay.playAgain")}
+                      </Button>
+                    </Marked>
+                    <Button className="whitespace-nowrap" onClick={toMenu}>
+                      {t("minigame.menu")}
+                    </Button>
+                  </div>
+                  <Marked
+                    done={!!done[doneKey(selected, next)]}
+                    className="flex self-stretch"
                   >
-                    <div className="flex flex-col items-center leading-tight">
-                      <span>{t("minigame.freePlay.nextLevel")}</span>
-                      <span>{t(difficultyNameKey(next))}</span>
-                    </div>
-                  </Button>
-                </Marked>
-              </div>
+                    <Button
+                      className="h-full whitespace-nowrap"
+                      onClick={nextLevel}
+                    >
+                      <div className="flex flex-col items-center leading-tight">
+                        <span>{t("minigame.freePlay.nextLevel")}</span>
+                        <span>{t(difficultyNameKey(next))}</span>
+                      </div>
+                    </Button>
+                  </Marked>
+                </div>
+              )}
             </div>
           )}
         </div>

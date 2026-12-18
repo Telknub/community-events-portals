@@ -15,6 +15,76 @@ const SIZE_X = 3; // Columns
 const SIZE_Y = 3; // Rows
 const TOTAL_TILES = SIZE_X * SIZE_Y;
 
+const SOLVED_TILES: (number | null)[] = [0, 1, 2, 3, 4, 5, 6, 7, null];
+
+const getAdjacentIndices = (index: number) => {
+  const x = index % SIZE_X;
+  const y = Math.floor(index / SIZE_X);
+  const neighbors: number[] = [];
+
+  if (x > 0) neighbors.push(index - 1);
+  if (x < SIZE_X - 1) neighbors.push(index + 1);
+  if (y > 0) neighbors.push(index - SIZE_X);
+  if (y < SIZE_Y - 1) neighbors.push(index + SIZE_X);
+
+  return neighbors;
+};
+
+const generatePuzzle = (moveCount: number): (number | null)[] => {
+  let current = [...SOLVED_TILES];
+  let emptyIndex = current.indexOf(null);
+
+  const visitedStates = new Set<string>();
+  visitedStates.add(current.join(","));
+
+  let lastEmptyIndex = emptyIndex;
+
+  for (let moves = 0; moves < moveCount; ) {
+    const neighbors = getAdjacentIndices(emptyIndex).filter(
+      (n) => n !== lastEmptyIndex,
+    ); // avoid undoing
+    const randNeighbor =
+      neighbors[Math.floor(Math.random() * neighbors.length)];
+
+    const newState = [...current];
+    [newState[emptyIndex], newState[randNeighbor]] = [
+      newState[randNeighbor],
+      newState[emptyIndex],
+    ];
+
+    const key = newState.join(",");
+    if (!visitedStates.has(key)) {
+      visitedStates.add(key);
+      lastEmptyIndex = emptyIndex;
+      emptyIndex = randNeighbor;
+      current = newState;
+      moves++;
+    }
+  }
+
+  return current;
+};
+
+const isAdjacent = (i: number, j: number) => {
+  const x1 = i % SIZE_X,
+    y1 = Math.floor(i / SIZE_X);
+  const x2 = j % SIZE_X,
+    y2 = Math.floor(j / SIZE_X);
+  return Math.abs(x1 - x2) + Math.abs(y1 - y2) === 1;
+};
+
+const checkIfSolved = (tiles: (number | null)[]) =>
+  tiles.every((tile, index) => tile === SOLVED_TILES[index]);
+
+const getBackgroundPosition = (index: number) => {
+  const x = (index % SIZE_X) * (100 / (SIZE_X - 1));
+  const y = Math.floor(index / SIZE_X) * (100 / (SIZE_Y - 1));
+  return `${x}% ${y}%`;
+};
+
+const pickPuzzleImg = () =>
+  PUZZLE_IMGS[Math.floor(Math.random() * PUZZLE_IMGS.length)];
+
 interface Props {
   onClose: () => void;
   onComplete: () => void;
@@ -37,70 +107,23 @@ export const SlidingPuzzle: React.FC<Props> = ({
   const [isImageOpen, setIsImageOpen] = useState<boolean>(false);
 
   useEffect(() => {
-    getPuzzleImg();
-    generatPuzzle();
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPuzzleImg(pickPuzzleImg());
+    setTiles(generatePuzzle(SLIDING_PUZZLE_DIFFICULTY[difficulty]));
   }, [difficulty]);
 
   useEffect(() => {
     if (tiles.length === TOTAL_TILES) {
       const isSolved = checkIfSolved(tiles);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setIsSolved(isSolved);
       if (isSolved) {
-        (onComplete(), SNOW(), PORTAL_SOUNDS.win.play());
+        onComplete();
+        SNOW();
+        PORTAL_SOUNDS.win.play();
       }
     }
   }, [tiles]);
-
-  const generatPuzzle = () => {
-    const solved: (number | null)[] = [0, 1, 2, 3, 4, 5, 6, 7, null];
-    const moveCount = SLIDING_PUZZLE_DIFFICULTY[difficulty];
-
-    let current = [...solved];
-    let emptyIndex = current.indexOf(null);
-
-    const visitedStates = new Set<string>();
-    visitedStates.add(current.join(","));
-
-    let lastEmptyIndex = emptyIndex;
-
-    for (let moves = 0; moves < moveCount; ) {
-      const neighbors = getAdjacentIndices(emptyIndex).filter(
-        (n) => n !== lastEmptyIndex,
-      ); // avoid undoing
-      const randNeighbor =
-        neighbors[Math.floor(Math.random() * neighbors.length)];
-
-      const newState = [...current];
-      [newState[emptyIndex], newState[randNeighbor]] = [
-        newState[randNeighbor],
-        newState[emptyIndex],
-      ];
-
-      const key = newState.join(",");
-      if (!visitedStates.has(key)) {
-        visitedStates.add(key);
-        lastEmptyIndex = emptyIndex;
-        emptyIndex = randNeighbor;
-        current = newState;
-        moves++;
-      }
-    }
-
-    setTiles(current);
-  };
-
-  const getAdjacentIndices = (index: number) => {
-    const x = index % SIZE_X;
-    const y = Math.floor(index / SIZE_X);
-    const neighbors: number[] = [];
-
-    if (x > 0) neighbors.push(index - 1);
-    if (x < SIZE_X - 1) neighbors.push(index + 1);
-    if (y > 0) neighbors.push(index - SIZE_X);
-    if (y < SIZE_Y - 1) neighbors.push(index + SIZE_X);
-
-    return neighbors;
-  };
 
   const handleTileClick = (index: number) => {
     if (isSolved) return;
@@ -115,31 +138,6 @@ export const SlidingPuzzle: React.FC<Props> = ({
 
       PORTAL_SOUNDS.click.play();
     }
-  };
-
-  const isAdjacent = (i: number, j: number) => {
-    const x1 = i % SIZE_X,
-      y1 = Math.floor(i / SIZE_X);
-    const x2 = j % SIZE_X,
-      y2 = Math.floor(j / SIZE_X);
-    return Math.abs(x1 - x2) + Math.abs(y1 - y2) === 1;
-  };
-
-  const checkIfSolved = (tiles: (number | null)[]) => {
-    const solved: (number | null)[] = [0, 1, 2, 3, 4, 5, 6, 7, null];
-    return tiles.every((tile, index) => tile === solved[index]);
-  };
-
-  const getBackgroundPosition = (index: number) => {
-    const x = (index % SIZE_X) * (100 / (SIZE_X - 1));
-    const y = Math.floor(index / SIZE_X) * (100 / (SIZE_Y - 1));
-    return `${x}% ${y}%`;
-  };
-
-  const getPuzzleImg = (): void => {
-    const randomIndex = Math.floor(Math.random() * PUZZLE_IMGS.length);
-    const puzzleImg = PUZZLE_IMGS[randomIndex];
-    setPuzzleImg(puzzleImg);
   };
 
   return (
@@ -180,7 +178,12 @@ export const SlidingPuzzle: React.FC<Props> = ({
                     margin: "1rem",
                   }}
                 />
-                <img src={puzzleImg} alt="Jigsaw Puzzle" />
+                <img
+                  src={puzzleImg}
+                  alt="Jigsaw Puzzle"
+                  className="w-full"
+                  style={{ imageRendering: "pixelated" }}
+                />
               </InnerPanel>
             </ModalOverlay>
             <div className="border-[1.5rem] border-[#a22633] border-double w:p-0 md:p-2 bg-white">
@@ -201,6 +204,7 @@ export const SlidingPuzzle: React.FC<Props> = ({
                             backgroundImage: `url(${puzzleImg})`,
                             backgroundSize: `${SIZE_X * 100}% ${SIZE_Y * 100}%`,
                             backgroundPosition: getBackgroundPosition(tile),
+                            imageRendering: "pixelated",
                           }
                         : {}
                     }

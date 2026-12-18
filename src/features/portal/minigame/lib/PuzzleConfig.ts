@@ -32,13 +32,13 @@ export const DIFFICULTY_NAME_KEYS: Record<string, TranslationKeys> = {
   "hard 3": "minigame.difficulty.hard3",
   "hard 4": "minigame.difficulty.hard4",
 };
-/** Free play: points for the FIRST completion of a puzzle at each difficulty (+1 per step, Insane gives 10). */
+/** Free play: points for the FIRST completion of a puzzle at each difficulty (1/2/3/5/7/10). */
 export const DIFFICULTY_POINTS: Record<string, number> = {
   easy: 1,
   medium: 2,
   "hard 1": 3,
-  "hard 2": 4,
-  "hard 3": 5,
+  "hard 2": 5,
+  "hard 3": 7,
   "hard 4": 10,
 };
 export const difficultyPoints = (difficulty: string): number =>

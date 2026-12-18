@@ -107,6 +107,7 @@ export const JigsawPuzzle: React.FC<Props> = ({
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     getPuzzleImg();
     initializeGame(JIGSAW_PUZZLE_DIFFICULTY[difficulty]);
 
@@ -133,6 +134,16 @@ export const JigsawPuzzle: React.FC<Props> = ({
     x: number;
     y: number;
   } | null>(null);
+
+  // Prevent page scrolling while a piece is being dragged by touch
+  const isTouchDragging = dragPosition !== null;
+  useEffect(() => {
+    if (!isTouchDragging) return;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [isTouchDragging]);
 
   // Core logic separated from event
   const movePieceToBoard = (source: DragSource, targetIndex: number) => {
@@ -239,8 +250,6 @@ export const JigsawPuzzle: React.FC<Props> = ({
     const touch = e.touches[0];
     setDraggedItem(source);
     setDragPosition({ x: touch.clientX, y: touch.clientY });
-    // Prevent scrolling while dragging a piece
-    document.body.style.overflow = "hidden";
   };
 
   const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -278,7 +287,6 @@ export const JigsawPuzzle: React.FC<Props> = ({
 
     setDraggedItem(null);
     setDragPosition(null);
-    document.body.style.overflow = ""; // Restore scrolling
   };
 
   const checkWinCondition = (currentBoard: (Tile | null)[]) => {
@@ -302,6 +310,7 @@ export const JigsawPuzzle: React.FC<Props> = ({
       backgroundPosition: `-${col * tileSize}px -${row * tileSize}px`,
       backgroundSize: `${GRID_SIZE * tileSize}px ${GRID_SIZE * tileSize}px`,
       backgroundRepeat: "no-repeat",
+      imageRendering: "pixelated",
     };
   };
 
@@ -369,7 +378,12 @@ export const JigsawPuzzle: React.FC<Props> = ({
                       margin: "1rem",
                     }}
                   />
-                  <img src={puzzleImg} alt="Jigsaw Puzzle" />
+                  <img
+                    src={puzzleImg}
+                    alt="Jigsaw Puzzle"
+                    className="w-full"
+                    style={{ imageRendering: "pixelated" }}
+                  />
                 </InnerPanel>
               </ModalOverlay>
               <div
