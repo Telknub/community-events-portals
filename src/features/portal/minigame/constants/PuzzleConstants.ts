@@ -10,10 +10,10 @@ import {
   NONOGRAM_7_HARD,
 } from "./NonogramConstants";
 
-import img1 from "public/world/portal/images/img1.webp";
-import img2 from "public/world/portal/images/img2.webp";
-import img3 from "public/world/portal/images/img3.jpg";
-import img4 from "public/world/portal/images/img4.png";
+import img1 from "public/world/portal/images/img_1.webp";
+import img2 from "public/world/portal/images/img_2.webp";
+import img3 from "public/world/portal/images/img_3.webp";
+import img4 from "public/world/portal/images/img_4.webp";
 
 // Puzzle
 export const PUZZLE_POINTS_CONFIG = [
