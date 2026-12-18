@@ -711,7 +711,7 @@ export abstract class BaseScene extends Phaser.Scene {
       const { centerX, centerY, height } = this.cameras.main;
       this.joystick = new VirtualJoystick(this, {
         x: centerX,
-        y: centerY + 35 + height / this.zoom / 2,
+        y: centerY + 20 + height / this.zoom / 2,
         radius: 15,
         base: this.add.circle(0, 0, 15, 0x000000, 0.2).setDepth(1000000000),
         thumb: this.add.circle(0, 0, 7, 0xffffff, 0.2).setDepth(1000000000),
