@@ -6,6 +6,7 @@ import {
   PUZZLE_TITLE_KEYS,
 } from "../lib/PuzzleConfig";
 
+import controlsIcon from "public/world/base/key.png";
 import sleigh from "public/world/portal/images/sleigh.gif";
 import present from "public/world/portal/images/gift-red.webp";
 import resetBtn from "public/world/portal/images/resetbutton_normal.webp";
@@ -40,6 +41,10 @@ export const INSTRUCTIONS: {
   {
     image: SUNNYSIDE.icons.stopwatch,
     description: t("minigame.resource6"),
+  },
+  {
+    image: controlsIcon,
+    description: t("minigame.resource5"),
   },
 ];
 
