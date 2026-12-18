@@ -26,6 +26,7 @@ jest.mock("features/game/events/minigames/purchaseMinigameItem", () => ({
 
 jest.mock("../constants", () => ({
   ATTEMPTS_BETA_TESTERS: 0,
+  ATTEMPTS_PRE_LAUNCH: 0,
   ATTEMPTS_PURCHASED_BY_MISTAKE: [],
   BETA_TESTERS: [],
   EXTRA_FREE_ATTEMPTS_BY_DAY: {},

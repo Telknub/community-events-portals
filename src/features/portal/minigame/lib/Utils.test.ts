@@ -2,6 +2,7 @@ import type { Minigame, Wardrobe } from "features/game/types/game";
 
 jest.mock("../constants", () => ({
   ATTEMPTS_BETA_TESTERS: 0,
+  ATTEMPTS_PRE_LAUNCH: 10,
   ATTEMPTS_PURCHASED_BY_MISTAKE: [],
   BETA_TESTERS: [],
   EXTRA_FREE_ATTEMPTS_BY_DAY: {
@@ -66,6 +67,36 @@ describe("portal minigame attempts utils", () => {
     };
 
     expect(getAttemptsLeft(minigame)).toBe(3 + 2);
+
+    jest.useRealTimers();
+  });
+
+  it("gives every player the pre-launch attempts before INITIAL_DATE", () => {
+    jest.useFakeTimers().setSystemTime(new Date("2025-12-31T12:00:00Z"));
+
+    const minigame: Minigame = {
+      highscore: 0,
+      history: { "2025-12-30": { attempts: 4, highscore: 0 } },
+      purchases: [],
+    };
+
+    // 0 free daily + 10 pre-launch - 4 used
+    expect(getAttemptsLeft(minigame)).toBe(10 - 4);
+
+    jest.useRealTimers();
+  });
+
+  it("drops the pre-launch attempts and spent history from INITIAL_DATE", () => {
+    jest.useFakeTimers().setSystemTime(new Date("2026-01-01T12:00:00Z"));
+
+    const minigame: Minigame = {
+      highscore: 0,
+      history: { "2025-12-30": { attempts: 4, highscore: 0 } },
+      purchases: [],
+    };
+
+    // 1 free daily, history before INITIAL_DATE ignored
+    expect(getAttemptsLeft(minigame)).toBe(1);
 
     jest.useRealTimers();
   });

@@ -10,6 +10,7 @@ import {
   BETA_TESTERS,
   INITIAL_DATE,
   ATTEMPTS_BETA_TESTERS,
+  ATTEMPTS_PRE_LAUNCH,
   ATTEMPTS_PURCHASED_BY_MISTAKE,
 } from "../constants";
 
@@ -58,6 +59,11 @@ export const getAttemptsLeft = (minigame?: Minigame, farmId = 0) => {
 
   // Total attempts
   let attemptsLeft = freeTotalAttempts - totalAttemptsUsed + restockAttempts;
+
+  // +Pre-launch attempts
+  if (dateKey < INITIAL_DATE) {
+    attemptsLeft += ATTEMPTS_PRE_LAUNCH;
+  }
 
   // +Beta attemtps
   if (BETA_TESTERS.includes(farmId) && dateKey < INITIAL_DATE) {
