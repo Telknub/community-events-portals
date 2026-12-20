@@ -4,6 +4,7 @@ import {
   JIGSAW_PUZZLE_DIFFICULTY,
   PORTAL_SOUNDS,
   PUZZLE_IMGS,
+  puzzleImageRendering,
   SNOW,
 } from "../../constants";
 import type { PuzzleDifficulty } from "../../Types";
@@ -310,7 +311,7 @@ export const JigsawPuzzle: React.FC<Props> = ({
       backgroundPosition: `-${col * tileSize}px -${row * tileSize}px`,
       backgroundSize: `${GRID_SIZE * tileSize}px ${GRID_SIZE * tileSize}px`,
       backgroundRepeat: "no-repeat",
-      imageRendering: "pixelated",
+      imageRendering: puzzleImageRendering(puzzleImg),
     };
   };
 
@@ -382,7 +383,7 @@ export const JigsawPuzzle: React.FC<Props> = ({
                     src={puzzleImg}
                     alt="Jigsaw Puzzle"
                     className="w-full"
-                    style={{ imageRendering: "pixelated" }}
+                    style={{ imageRendering: puzzleImageRendering(puzzleImg) }}
                   />
                 </InnerPanel>
               </ModalOverlay>

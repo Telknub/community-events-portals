@@ -24,6 +24,8 @@ export const UNLIMITED_ATTEMPTS_DISCOUNT: BumpkinItem[] = [
   "Bat Aura",
 ];
 export const FREE_DAILY_ATTEMPTS = 1;
+// Free daily attempts are only granted for the first FREE_ATTEMPT_DAYS days from INITIAL_DATE
+export const FREE_ATTEMPT_DAYS = 7;
 // Extra free attempts granted on top of FREE_DAILY_ATTEMPTS for a specific day
 export const EXTRA_FREE_ATTEMPTS_BY_DAY: Record<string, number> = {
   // "2026-12-25": 2, // YYYY-MM-DD: extra attempts

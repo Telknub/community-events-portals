@@ -14,6 +14,8 @@ import img1 from "public/world/portal/images/img_1.webp";
 import img2 from "public/world/portal/images/img_2.webp";
 import img3 from "public/world/portal/images/img_3.webp";
 import img4 from "public/world/portal/images/img_4.webp";
+// Christmas art by PotatoFather (painted, not pixel art)
+import img5 from "public/world/portal/images/img_5.webp";
 
 // Puzzle
 export const PUZZLE_POINTS_CONFIG = [
@@ -98,7 +100,11 @@ export const VICTORY_TEXT = {
   Sudoku: "You've uncovered the Owl's secret!",
   SlidingPuzzle: "The Owl watches, puzzle complete!",
 };
-export const PUZZLE_IMGS = [img1, img2, img3, img4];
+export const PUZZLE_IMGS = [img1, img2, img3, img4, img5];
+// Painted art is drawn smooth; the pixel art images stay pixelated
+const SMOOTH_PUZZLE_IMGS: string[] = [img5];
+export const puzzleImageRendering = (img: string) =>
+  SMOOTH_PUZZLE_IMGS.includes(img) ? "auto" : "pixelated";
 
 // Ranked mode: difficulty of the Nth puzzle of a run (index 0 = 1st puzzle).
 // Every puzzle after the last entry keeps the last difficulty.

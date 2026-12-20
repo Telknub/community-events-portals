@@ -10,6 +10,7 @@ jest.mock("../constants", () => ({
     "2026-01-02": 2,
     "2026-01-04": 3,
   },
+  FREE_ATTEMPT_DAYS: 7,
   FREE_DAILY_ATTEMPTS: 1,
   INITIAL_DATE: "2026-01-01",
   RESTOCK_ATTEMPTS: [],
@@ -67,6 +68,21 @@ describe("portal minigame attempts utils", () => {
     };
 
     expect(getAttemptsLeft(minigame)).toBe(3 + 2);
+
+    jest.useRealTimers();
+  });
+
+  it("stops the free daily attempts after FREE_ATTEMPT_DAYS days", () => {
+    jest.useFakeTimers().setSystemTime(new Date("2026-01-10T12:00:00Z"));
+
+    const minigame: Minigame = {
+      highscore: 0,
+      history: { "2026-01-02": { attempts: 2, highscore: 0 } },
+      purchases: [],
+    };
+
+    // Day 10 of the event: 7 free daily (capped, not 10) + 5 extra (Jan 2 and Jan 4) - 2 used
+    expect(getAttemptsLeft(minigame)).toBe(7 + 5 - 2);
 
     jest.useRealTimers();
   });

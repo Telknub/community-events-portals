@@ -5,6 +5,7 @@ import {
   UNLIMITED_ATTEMPTS_DISCOUNT_SFL,
   UNLIMITED_ATTEMPTS_DISCOUNT,
   FREE_DAILY_ATTEMPTS,
+  FREE_ATTEMPT_DAYS,
   EXTRA_FREE_ATTEMPTS_BY_DAY,
   RESTOCK_ATTEMPTS,
   BETA_TESTERS,
@@ -52,10 +53,13 @@ export const getAttemptsLeft = (minigame?: Minigame, farmId = 0) => {
   // Total attempts used
   const totalAttemptsUsed = getTotalAttemptsInSurroundingMonths(history);
 
-  // Free daily attempts
+  // Free daily attempts, granted only for the first FREE_ATTEMPT_DAYS days
+  const freeDays = Math.min(
+    getDaysPassedSince(INITIAL_DATE),
+    FREE_ATTEMPT_DAYS,
+  );
   const freeTotalAttempts =
-    getDaysPassedSince(INITIAL_DATE) * FREE_DAILY_ATTEMPTS +
-    getExtraFreeAttempts(dateKey);
+    freeDays * FREE_DAILY_ATTEMPTS + getExtraFreeAttempts(dateKey);
 
   // Total attempts
   let attemptsLeft = freeTotalAttempts - totalAttemptsUsed + restockAttempts;

@@ -19,6 +19,13 @@ import { NPCModals } from "./components/npcs/NPCModals";
 import { InteractableModals } from "./components/interactables/InteractableModals";
 import { PORTAL_NAME } from "./constants";
 
+import snowOverlay from "public/world/portal/images/snow_overlay.gif";
+
+// snow_overlay.gif is 320x200; each of its pixels is drawn 3x3, like the map's pixels
+const SNOW_TILE = { width: 320, height: 200 };
+const SNOW_SCALE = 3;
+const SNOW_OPACITY = 0.25;
+
 export const Phaser: React.FC = () => {
   const { portalService } = useContext(PortalContext);
   const portalState = useSelector(portalService, (s) => s);
@@ -121,6 +128,18 @@ export const Phaser: React.FC = () => {
   return (
     <div>
       <div id="game-content" ref={ref} />
+
+      {/* Falling snow over the map, under the HUD and panels */}
+      <div
+        className="fixed inset-0 pointer-events-none"
+        style={{
+          backgroundImage: `url(${snowOverlay})`,
+          backgroundRepeat: "repeat",
+          backgroundSize: `${SNOW_TILE.width * SNOW_SCALE}px ${SNOW_TILE.height * SNOW_SCALE}px`,
+          imageRendering: "pixelated",
+          opacity: SNOW_OPACITY,
+        }}
+      />
 
       {/* Comment out if you don't want to use our standard Bumpkin NPCs + click interactions */}
       <NPCModals />

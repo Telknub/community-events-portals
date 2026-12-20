@@ -1,5 +1,10 @@
 import React, { useEffect, useState } from "react";
-import { PUZZLE_IMGS, SLIDING_PUZZLE_DIFFICULTY, SNOW } from "../../constants";
+import {
+  PUZZLE_IMGS,
+  puzzleImageRendering,
+  SLIDING_PUZZLE_DIFFICULTY,
+  SNOW,
+} from "../../constants";
 import type { PuzzleDifficulty } from "../../Types";
 import { StatusBar } from "../hud/StatusBar";
 import bell from "public/world/portal/images/bell_deco.webp";
@@ -182,7 +187,7 @@ export const SlidingPuzzle: React.FC<Props> = ({
                   src={puzzleImg}
                   alt="Jigsaw Puzzle"
                   className="w-full"
-                  style={{ imageRendering: "pixelated" }}
+                  style={{ imageRendering: puzzleImageRendering(puzzleImg) }}
                 />
               </InnerPanel>
             </ModalOverlay>
@@ -204,7 +209,7 @@ export const SlidingPuzzle: React.FC<Props> = ({
                             backgroundImage: `url(${puzzleImg})`,
                             backgroundSize: `${SIZE_X * 100}% ${SIZE_Y * 100}%`,
                             backgroundPosition: getBackgroundPosition(tile),
-                            imageRendering: "pixelated",
+                            imageRendering: puzzleImageRendering(puzzleImg),
                           }
                         : {}
                     }

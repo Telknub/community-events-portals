@@ -10,6 +10,7 @@ import { getAttemptsLeft, isWithinRange } from "../../lib/Utils";
 import { goHome } from "features/portal/lib/portalUtil";
 import type { PortalMachineState } from "../../lib/Machine";
 import {
+  FREE_ATTEMPT_DAYS,
   INITIAL_DATE,
   INITIAL_DATE_LEADERBOARD,
   PORTAL_NAME,
@@ -94,6 +95,9 @@ export const Mission: React.FC<Props> = ({
             <div className="w-full mt-1 mb-3 flex flex-col gap-2">
               <p>{t("minigame.intro.description1")}</p>
               <p>{t("minigame.intro.description2")}</p>
+              <p className="text-xs">
+                {t("minigame.intro.freeAttempts", { days: FREE_ATTEMPT_DAYS })}
+              </p>
             </div>
 
             <div className="w-full flex flex-col gap-1 mb-3">
