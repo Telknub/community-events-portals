@@ -14,7 +14,7 @@ import joystick from "public/world/base/joystick.png";
 // import useToolButton from "public/world/use_tool_button.webp";
 // import changeToolButton from "public/world/change_tool_button.webp";
 
-export const JOYSTICK_LOCAL_STORAGE_KEY = "settings.controls.joystickEnabled";
+export { JOYSTICK_LOCAL_STORAGE_KEY } from "../../lib/MobileControls";
 
 type Props = {
   onBack: () => void;

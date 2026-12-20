@@ -12,6 +12,7 @@ import { Difficulty } from "./Difficulty";
 import type { PuzzleDifficulty } from "../../Types";
 import { Timer } from "./Timer";
 import { Prize } from "./Prize";
+import { MoveButtons } from "./MoveButtons";
 
 const _isJoystickActive = (state: PortalMachineState) =>
   state.context.isJoystickActive;
@@ -84,6 +85,7 @@ export const Hud: React.FC = () => {
           )}
         </div>
         <>
+          {isPlaying && <MoveButtons />}
           <Travel />
           <Settings />
         </>

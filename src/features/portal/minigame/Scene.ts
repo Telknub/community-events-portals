@@ -118,6 +118,48 @@ export class Scene extends BaseScene {
 
     // Heart
     this.load.image("heart", "/world/portal/images/heart.png");
+
+    // Map art: the floor drawing over an ocean tile (see createMapArt)
+    this.load.image(
+      "christmas26_floor",
+      "/world/portal/images/christmas26_floor.png",
+    );
+    this.load.image(
+      "christmas26_ocean",
+      "/world/portal/images/christmas26_ocean.png",
+    );
+  }
+
+  /**
+   * Draws the map: an ocean tile fills the whole map and the floor drawing sits at the bottom.
+   * The floor's two candy-cane pillars are centred on the map's two Collision walls
+   * (x 423-601, centre 512), and its stone floor starts at y 450, where the old floor began.
+   * The tile layers of the Tiled map are hidden; its Collision layer still blocks the player.
+   */
+  private createMapArt() {
+    Object.values(this.layers).forEach((layer) => layer.setVisible(false));
+    // The Collision objects have no texture: the tile layers used to cover them
+    this.colliders
+      ?.getChildren()
+      .forEach((c) => (c as Phaser.GameObjects.Sprite).setVisible(false));
+
+    this.add
+      .tileSprite(
+        0,
+        0,
+        this.map.widthInPixels,
+        this.map.heightInPixels,
+        "christmas26_ocean",
+      )
+      .setOrigin(0, 0)
+      .setDepth(-2);
+
+    const floor = this.add
+      .image(0, 0, "christmas26_floor")
+      .setOrigin(0, 0)
+      .setDepth(-1);
+    // 236 = middle of the two pillars in the floor drawing
+    floor.setPosition(512 - 236, this.map.heightInPixels - floor.height);
   }
 
   async create() {
@@ -125,6 +167,7 @@ export class Scene extends BaseScene {
       key: PORTAL_NAME,
     });
     super.create();
+    this.createMapArt();
 
     // Stop BaseScene from following the player
     const cam = this.cameras.main;

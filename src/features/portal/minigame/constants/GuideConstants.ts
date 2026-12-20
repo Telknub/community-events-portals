@@ -4,6 +4,7 @@ import {
   NEW_PUZZLE_TYPES,
   PUZZLE_HINT_KEYS,
   PUZZLE_TITLE_KEYS,
+  type NewPuzzleName,
 } from "../lib/PuzzleConfig";
 
 import controlsIcon from "public/world/base/key.png";
@@ -15,6 +16,28 @@ import pipeGif from "public/world/portal/images/pipe-ezgif.gif";
 import slidingGif from "public/world/portal/images/sliding-ezgif.gif";
 import jigsawGif from "public/world/portal/images/jigsaw-ezgif1.gif";
 import sudokuGif from "public/world/portal/images/sudoku-ezgif.gif";
+import unblockGif from "public/world/portal/images/unblock-guide.gif";
+import iceGif from "public/world/portal/images/ice-guide.gif";
+import sokobanGif from "public/world/portal/images/sokoban-guide.gif";
+import laserGif from "public/world/portal/images/laser-guide.gif";
+import copyPatternGif from "public/world/portal/images/copypattern-guide.gif";
+import sum10Gif from "public/world/portal/images/sum10-guide.gif";
+import sequenceGif from "public/world/portal/images/sequence-guide.gif";
+import oddOneGif from "public/world/portal/images/oddone-guide.gif";
+import magicSquareGif from "public/world/portal/images/magicsquare-guide.gif";
+
+/** Guide gif of each new puzzle (recorded in normal mode, Easy). */
+const NEW_PUZZLE_GIFS: Record<NewPuzzleName, string> = {
+  unblock: unblockGif,
+  ice: iceGif,
+  sokoban: sokobanGif,
+  laser: laserGif,
+  copypattern: copyPatternGif,
+  sum10: sum10Gif,
+  sequence: sequenceGif,
+  oddone: oddOneGif,
+  magicsquare: magicSquareGif,
+};
 
 // Guide
 export const INSTRUCTIONS: {
@@ -92,13 +115,11 @@ export const PUZZLE_TABLE: {
     image: slidingGif,
     description: t("minigame.puzzle5"),
   },
-  // PLACEHOLDER image for the new puzzles. TODO: real gif
   ...NEW_PUZZLE_TYPES.map((name) => ({
-    image: present,
+    image: NEW_PUZZLE_GIFS[name],
     description: t("minigame.puzzle.guideDescription", {
       title: t(PUZZLE_TITLE_KEYS[name]),
       hint: t(PUZZLE_HINT_KEYS[name]),
     }),
-    width: 40,
   })),
 ];

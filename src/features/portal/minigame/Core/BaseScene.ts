@@ -12,6 +12,7 @@ import { npcModalManager } from "../components/npcs/NPCModals";
 import type { BumpkinParts } from "lib/utils/tokenUriBuilder";
 import type { EventObject } from "xstate";
 import { isTouchDevice } from "features/world/lib/device";
+import { getMobileControlMode, heldArrows } from "../lib/MobileControls";
 import { SPAWNS } from "features/world/lib/spawn";
 import {
   type AudioController,
@@ -1023,6 +1024,12 @@ export abstract class BaseScene extends Phaser.Scene {
       );
     }
 
+    // on touch screens the player picks the joystick or the arrow buttons (Controls tab)
+    const useArrows = getMobileControlMode() === "arrows";
+    if (this.joystick && this.joystick.visible === useArrows) {
+      this.joystick.setVisible(!useArrows).setEnable(!useArrows);
+    }
+
     // joystick is active if force is greater than zero
     this.movementAngle = this.joystick?.force
       ? this.joystick?.angle
@@ -1038,9 +1045,15 @@ export abstract class BaseScene extends Phaser.Scene {
       if (document.activeElement?.tagName === "INPUT") return;
 
       const left =
-        (this.cursorKeys?.left.isDown || this.cursorKeys?.a?.isDown) ?? false;
+        (this.cursorKeys?.left.isDown ||
+          this.cursorKeys?.a?.isDown ||
+          (useArrows && heldArrows.left)) ??
+        false;
       const right =
-        (this.cursorKeys?.right.isDown || this.cursorKeys?.d?.isDown) ?? false;
+        (this.cursorKeys?.right.isDown ||
+          this.cursorKeys?.d?.isDown ||
+          (useArrows && heldArrows.right)) ??
+        false;
       const up =
         (this.cursorKeys?.up.isDown || this.cursorKeys?.w?.isDown) ?? false;
       const down =
@@ -1192,14 +1205,16 @@ export abstract class BaseScene extends Phaser.Scene {
     server.state.players.forEach((player, sessionId) => {
       if (this.playerEntities[sessionId]) {
         const nameTag = this.playerEntities[sessionId].getByName("nameTag") as
-          Phaser.GameObjects.Text | undefined;
+          | Phaser.GameObjects.Text
+          | undefined;
 
         if (nameTag && player.username && nameTag.text !== player.username) {
           nameTag.setText(player.username);
         }
       } else if (sessionId === server.sessionId) {
         const nameTag = this.currentPlayer?.getByName("nameTag") as
-          Phaser.GameObjects.Text | undefined;
+          | Phaser.GameObjects.Text
+          | undefined;
 
         if (nameTag && player.username && nameTag.text !== player.username) {
           nameTag.setText(player.username);
@@ -1210,7 +1225,8 @@ export abstract class BaseScene extends Phaser.Scene {
 
   checkAndUpdateNameColor(entity: BumpkinContainer, color: string) {
     const nameTag = entity.getByName("nameTag") as
-      Phaser.GameObjects.Text | undefined;
+      | Phaser.GameObjects.Text
+      | undefined;
 
     if (nameTag && nameTag.style.color !== color) {
       nameTag.setColor(color);

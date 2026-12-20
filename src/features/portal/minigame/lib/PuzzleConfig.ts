@@ -32,14 +32,17 @@ export const DIFFICULTY_NAME_KEYS: Record<string, TranslationKeys> = {
   "hard 3": "minigame.difficulty.hard3",
   "hard 4": "minigame.difficulty.hard4",
 };
-/** Free play: points for the FIRST completion of a puzzle at each difficulty (1/3/5/7/9/11). */
+/**
+ * Free play: points for the FIRST completion of a puzzle at each difficulty (2/4/6/8/11/14).
+ * A puzzle completed from Easy to Insane gives 45, so 4 full puzzles reach the 180 prize tier.
+ */
 export const DIFFICULTY_POINTS: Record<string, number> = {
-  easy: 1,
-  medium: 3,
-  "hard 1": 5,
-  "hard 2": 7,
-  "hard 3": 9,
-  "hard 4": 11,
+  easy: 2,
+  medium: 4,
+  "hard 1": 6,
+  "hard 2": 8,
+  "hard 3": 11,
+  "hard 4": 14,
 };
 export const difficultyPoints = (difficulty: string): number =>
   DIFFICULTY_POINTS[difficulty] ?? 1;
