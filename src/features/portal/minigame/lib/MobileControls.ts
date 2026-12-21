@@ -35,7 +35,37 @@ export const setMobileControlMode = (next: MobileControlMode) => {
   listeners.forEach((listener) => listener());
 };
 
-/** For useSyncExternalStore */
+/** How far apart the arrow buttons sit: next to each other or one per thumb */
+export const ARROW_SPACING_LOCAL_STORAGE_KEY = "settings.controls.arrowSpacing";
+
+export type ArrowSpacing = "close" | "wide";
+
+const readSpacing = (): ArrowSpacing => {
+  try {
+    return localStorage.getItem(ARROW_SPACING_LOCAL_STORAGE_KEY) === "wide"
+      ? "wide"
+      : "close";
+  } catch {
+    return "close";
+  }
+};
+
+let spacing: ArrowSpacing = readSpacing();
+
+export const getArrowSpacing = () => spacing;
+
+export const setArrowSpacing = (next: ArrowSpacing) => {
+  if (next === spacing) return;
+  spacing = next;
+  try {
+    localStorage.setItem(ARROW_SPACING_LOCAL_STORAGE_KEY, next);
+  } catch {
+    // storage unavailable: the choice lasts until the page reloads
+  }
+  listeners.forEach((listener) => listener());
+};
+
+/** For useSyncExternalStore (control mode and arrow spacing) */
 export const subscribeMobileControlMode = (listener: () => void) => {
   listeners.add(listener);
   return () => {

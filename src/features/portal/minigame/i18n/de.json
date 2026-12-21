@@ -9,6 +9,7 @@
   "competition.startDate": "Start: {{date}}",
   "controls": "Steuerung",
   "controls.arrows": "Pfeiltasten",
+  "controls.arrowsWide": "Breite Pfeiltasten",
   "controls.joystick": "Joystick",
   "controls.move": "Bewegen",
   "controls.nextDifficulty": "Nächster Schwierigkeitsgrad im Normalmodus, sobald das Rätsel gelöst ist",

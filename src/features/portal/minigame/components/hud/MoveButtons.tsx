@@ -3,6 +3,7 @@ import { SUNNYSIDE } from "assets/sunnyside";
 import { PIXEL_SCALE } from "features/game/lib/constants";
 import { isTouchDevice } from "features/world/lib/device";
 import {
+  getArrowSpacing,
   getMobileControlMode,
   heldArrows,
   subscribeMobileControlMode,
@@ -58,6 +59,10 @@ export const MoveButtons: React.FC = () => {
     subscribeMobileControlMode,
     getMobileControlMode,
   );
+  const spacing = useSyncExternalStore(
+    subscribeMobileControlMode,
+    getArrowSpacing,
+  );
   const show = isTouchDevice() && mode === "arrows";
 
   // let go of both arrows when the buttons go away
@@ -72,7 +77,10 @@ export const MoveButtons: React.FC = () => {
   return (
     <div
       className="absolute left-1/2 -translate-x-1/2 flex flex-row"
-      style={{ bottom: `${PIXEL_SCALE * 20}px`, gap: `${PIXEL_SCALE * 4}px` }}
+      style={{
+        bottom: `${PIXEL_SCALE * 20}px`,
+        gap: `${PIXEL_SCALE * (spacing === "wide" ? 24 : 4)}px`,
+      }}
     >
       <HoldArrow side="left" />
       <HoldArrow side="right" />

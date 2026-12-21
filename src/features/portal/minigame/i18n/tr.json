@@ -9,6 +9,7 @@
   "competition.startDate": "Başlangıç: {{date}}",
   "controls": "Kontroller",
   "controls.arrows": "Ok tuşları",
+  "controls.arrowsWide": "Geniş ok tuşları",
   "controls.joystick": "Joystick",
   "controls.move": "Hareket et",
   "controls.nextDifficulty": "Normal modda, bulmaca çözülünce sonraki zorluk",

@@ -9,6 +9,7 @@
   "competition.startDate": "开始：{{date}}",
   "controls": "操作",
   "controls.arrows": "方向键",
+  "controls.arrowsWide": "宽间距方向键",
   "controls.joystick": "摇杆",
   "controls.move": "移动",
   "controls.nextDifficulty": "普通模式中，解开谜题后进入下一难度",

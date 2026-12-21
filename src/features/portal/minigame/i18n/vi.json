@@ -9,6 +9,7 @@
   "competition.startDate": "Bắt đầu: {{date}}",
   "controls": "Điều khiển",
   "controls.arrows": "Phím mũi tên",
+  "controls.arrowsWide": "Phím mũi tên giãn cách",
   "controls.joystick": "Cần điều khiển",
   "controls.move": "Di chuyển",
   "controls.nextDifficulty": "Độ khó tiếp theo trong Chế độ thường, sau khi giải xong câu đố",

@@ -12,6 +12,7 @@
   "competition.startDate": "Starts: {{date}}",
   "controls": "Controls",
   "controls.arrows": "Arrows",
+  "controls.arrowsWide": "Wide arrows",
   "controls.joystick": "Joystick",
   "controls.move": "Move",
   "controls.nextDifficulty": "Next difficulty in Normal Mode, on the solved panel",

@@ -6,9 +6,12 @@ import { Label } from "components/ui/Label";
 import { ButtonPanel, OuterPanel } from "components/ui/Panel";
 import { isTouchDevice } from "features/world/lib/device";
 import {
+  getArrowSpacing,
   getMobileControlMode,
+  setArrowSpacing,
   setMobileControlMode,
   subscribeMobileControlMode,
+  type ArrowSpacing,
   type MobileControlMode,
 } from "../../lib/MobileControls";
 
@@ -31,16 +34,25 @@ export const ControlsTab: React.FC = () => {
     getMobileControlMode,
   );
 
+  const spacing = useSyncExternalStore(
+    subscribeMobileControlMode,
+    getArrowSpacing,
+  );
+
   const option = (
     id: MobileControlMode,
+    arrowSpacing: ArrowSpacing | undefined,
     label: string,
     art: React.ReactNode,
   ) => (
     <ButtonPanel
-      key={id}
+      key={`${id}-${arrowSpacing}`}
       className="flex-1 flex flex-col items-center gap-2"
-      selected={mode === id}
-      onClick={() => setMobileControlMode(id)}
+      selected={mode === id && (!arrowSpacing || spacing === arrowSpacing)}
+      onClick={() => {
+        if (arrowSpacing) setArrowSpacing(arrowSpacing);
+        setMobileControlMode(id);
+      }}
     >
       <span className="text-sm">{label}</span>
       <div className="h-20 flex items-center justify-center">{art}</div>
@@ -57,15 +69,26 @@ export const ControlsTab: React.FC = () => {
             <div className="w-full flex flex-row gap-2">
               {option(
                 "joystick",
+                undefined,
                 t("minigame.controls.joystick"),
                 <img src={joystick} className="h-16" />,
               )}
               {option(
                 "arrows",
+                "close",
                 t("minigame.controls.arrows"),
-                <div className="flex flex-row gap-2">
-                  <img src={SUNNYSIDE.icons.arrow_left} className="h-8" />
-                  <img src={SUNNYSIDE.icons.arrow_right} className="h-8" />
+                <div className="flex flex-row gap-1">
+                  <img src={SUNNYSIDE.icons.arrow_left} className="h-6" />
+                  <img src={SUNNYSIDE.icons.arrow_right} className="h-6" />
+                </div>,
+              )}
+              {option(
+                "arrows",
+                "wide",
+                t("minigame.controls.arrowsWide"),
+                <div className="flex flex-row gap-6">
+                  <img src={SUNNYSIDE.icons.arrow_left} className="h-6" />
+                  <img src={SUNNYSIDE.icons.arrow_right} className="h-6" />
                 </div>,
               )}
             </div>

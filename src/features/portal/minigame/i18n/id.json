@@ -9,6 +9,7 @@
   "competition.startDate": "Mulai: {{date}}",
   "controls": "Kontrol",
   "controls.arrows": "Tombol panah",
+  "controls.arrowsWide": "Tombol panah lebar",
   "controls.joystick": "Joystick",
   "controls.move": "Bergerak",
   "controls.nextDifficulty": "Kesulitan berikutnya di Mode normal, setelah teka-teki selesai",

@@ -9,6 +9,7 @@
   "competition.startDate": "Inizio: {{date}}",
   "controls": "Comandi",
   "controls.arrows": "Frecce",
+  "controls.arrowsWide": "Frecce distanziate",
   "controls.joystick": "Joystick",
   "controls.move": "Muoviti",
   "controls.nextDifficulty": "Difficoltà successiva in Modalità normale, dopo aver risolto il rompicapo",

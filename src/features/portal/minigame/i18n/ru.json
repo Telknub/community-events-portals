@@ -9,6 +9,7 @@
   "competition.startDate": "Начало: {{date}}",
   "controls": "Управление",
   "controls.arrows": "Стрелки",
+  "controls.arrowsWide": "Раздвинутые стрелки",
   "controls.joystick": "Джойстик",
   "controls.move": "Движение",
   "controls.nextDifficulty": "Следующая сложность в обычном режиме, когда головоломка решена",

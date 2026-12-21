@@ -9,6 +9,7 @@
   "competition.startDate": "Empieza: {{date}}",
   "controls": "Controles",
   "controls.arrows": "Flechas",
+  "controls.arrowsWide": "Flechas separadas",
   "controls.joystick": "Joystick",
   "controls.move": "Moverse",
   "controls.nextDifficulty": "Siguiente dificultad en el modo normal, al resolver el puzle",

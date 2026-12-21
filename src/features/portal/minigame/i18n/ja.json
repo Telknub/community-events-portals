@@ -9,6 +9,7 @@
   "competition.startDate": "開始：{{date}}",
   "controls": "操作方法",
   "controls.arrows": "矢印キー",
+  "controls.arrowsWide": "離れた矢印キー",
   "controls.joystick": "ジョイスティック",
   "controls.move": "移動",
   "controls.nextDifficulty": "ノーマルモードでパズルを解いたあと、次の難易度へ",

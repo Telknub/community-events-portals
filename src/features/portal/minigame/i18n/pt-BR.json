@@ -9,6 +9,7 @@
   "competition.startDate": "Começa: {{date}}",
   "controls": "Controles",
   "controls.arrows": "Setas",
+  "controls.arrowsWide": "Setas afastadas",
   "controls.joystick": "Joystick",
   "controls.move": "Mover",
   "controls.nextDifficulty": "Próxima dificuldade no Modo normal, ao resolver o quebra-cabeça",

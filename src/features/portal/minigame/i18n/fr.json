@@ -9,6 +9,7 @@
   "competition.startDate": "Début : {{date}}",
   "controls": "Commandes",
   "controls.arrows": "Flèches",
+  "controls.arrowsWide": "Flèches écartées",
   "controls.joystick": "Joystick",
   "controls.move": "Se déplacer",
   "controls.nextDifficulty": "Difficulté suivante en mode normal, une fois l'énigme résolue",
