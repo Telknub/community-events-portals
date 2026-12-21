@@ -50,9 +50,11 @@ export class BumpkinContainer extends Phaser.GameObjects.Container {
   public backfx: Phaser.GameObjects.Sprite | undefined;
   public frontfx: Phaser.GameObjects.Sprite | undefined;
   public backParticles:
-    Phaser.GameObjects.Particles.ParticleEmitter | undefined;
+    | Phaser.GameObjects.Particles.ParticleEmitter
+    | undefined;
   public frontParticles:
-    Phaser.GameObjects.Particles.ParticleEmitter | undefined;
+    | Phaser.GameObjects.Particles.ParticleEmitter
+    | undefined;
 
   public clothing: Player["clothing"];
   public username: string | undefined;
@@ -257,13 +259,9 @@ export class BumpkinContainer extends Phaser.GameObjects.Container {
 
       this.ready = true;
     } else {
-      const url = getAnimationUrl(this.clothing, [
-        "idle",
-        "walking",
-        "dig",
-        "drilling",
-        "hurt",
-      ]);
+      // Only the animations the portal plays: a single-row sheet of all five
+      // (47 frames, 4512px) is wider than the 4096px texture limit of some devices
+      const url = getAnimationUrl(this.clothing, ["idle", "walking", "hurt"]);
       const idleLoader = scene.load.spritesheet(this.spriteKey, url, {
         frameWidth: 96,
         frameHeight: 64,
@@ -292,9 +290,7 @@ export class BumpkinContainer extends Phaser.GameObjects.Container {
 
         this.createIdleAnimation(0, 8);
         this.createWalkingAnimation(9, 16);
-        this.createDigAnimation(17, 29);
-        this.createDrillAnimation(30, 38);
-        this.createHurtAnimation(39, 46);
+        this.createHurtAnimation(17, 24);
         this.sprite.play(this.idleAnimationKey as string, true);
 
         this.ready = true;
@@ -1112,7 +1108,8 @@ export class BumpkinContainer extends Phaser.GameObjects.Container {
   // Christmas
   private get portalService() {
     return this.scene.registry.get("portalService") as
-      MachineInterpreter | undefined;
+      | MachineInterpreter
+      | undefined;
   }
 
   private animateRemovalHeart(value: string) {
