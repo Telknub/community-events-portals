@@ -50,6 +50,7 @@
   "intro.description1": "Catch the Holiday Magic!",
   "intro.description2": "Solve festive puzzles, catch falling gifts, and collect as many presents as you can! Think fast, solve smart, and catch them all before time runs out!",
   "intro.freeAttempts": "Free daily attempts are only given during the first {{days}} days of the event.",
+  "intro.rankedStart": "Ranked opens on {{date}}.",
   "jigsaw.view.image": "View Image",
   "leaderboard.accumulate": "Accumulate",
   "leaderboard.competitionNotStarted": "The accumulate competition has not started yet. It will run from {{date}}.",

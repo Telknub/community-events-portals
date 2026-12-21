@@ -66,6 +66,10 @@ export const Mission: React.FC<Props> = ({
   const dateKey = new Date().toISOString().slice(0, 10);
   const isRankedDisabled =
     dateKey >= INITIAL_DATE && dateKey < INITIAL_DATE_LEADERBOARD;
+  // Ranked opens at 00:00 UTC, shown in the player's own time zone
+  const rankedStart = new Date(
+    `${INITIAL_DATE_LEADERBOARD}T00:00:00Z`,
+  ).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
 
   const [page, setPage] = React.useState<
     "main" | "achievements" | "guide" | "controls"
@@ -98,6 +102,11 @@ export const Mission: React.FC<Props> = ({
               <p className="text-xs">
                 {t("minigame.intro.freeAttempts", { days: FREE_ATTEMPT_DAYS })}
               </p>
+              {dateKey < INITIAL_DATE_LEADERBOARD && (
+                <p className="text-xs">
+                  {t("minigame.intro.rankedStart", { date: rankedStart })}
+                </p>
+              )}
             </div>
 
             <div className="w-full flex flex-col gap-1 mb-3">
