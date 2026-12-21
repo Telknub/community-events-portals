@@ -56,6 +56,7 @@ export const ATTEMPTS_PURCHASED_BY_MISTAKE: {
 }[] = [
   // { id: {FarmId}, attempts: 1 },
   // { id: {FarmId}, attempts: "unlimited" },
+  { id: 381, attempts: 1 },
 ];
 
 // Banned players are hidden from the leaderboard
