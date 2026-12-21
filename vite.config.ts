@@ -45,7 +45,7 @@ export default defineConfig(() => {
         shouldPreload: (chunk) =>
           !(
             chunk.type === "chunk" &&
-            /\/i18n\/dictionaries\/[^/]+\.json$/.test(
+            /\/i18n\/(dictionaries\/)?[^/]+\.json$/.test(
               chunk.facadeModuleId ?? "",
             )
           ),

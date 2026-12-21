@@ -290,6 +290,8 @@ export function changeFont(requestedFont: Font) {
     switch (lang) {
       case "ru":
         return CYRILLIC_FONT_CONFIG[font];
+      // "Ark" has kana too
+      case "ja":
       case "zh-CN":
         return CHINESE_FONT_CONFIG[font];
       case "ko":

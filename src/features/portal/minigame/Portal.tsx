@@ -10,6 +10,8 @@ import { Label } from "components/ui/Label";
 import { useAppTranslation } from "lib/i18n/useAppTranslations";
 import type { PortalMachineState } from "./lib/Machine";
 import { Loading } from "features/auth/components";
+import { changeFont } from "lib/utils/fonts";
+import { getFont } from "../actions/loadPortal";
 import { CONFIG } from "lib/config";
 import { authorisePortal, claimPrize } from "../lib/portalUtil";
 import { RulesPanel } from "./components/panels/RulesPanel";
@@ -50,6 +52,11 @@ export const Portal: React.FC = () => {
   const isLoser = useSelector(portalService, _isLoser);
   const isComplete = useSelector(portalService, _isComplete);
   const isFreePlay = useSelector(portalService, _isFreePlay);
+
+  useEffect(() => {
+    // The font picked in the game (?font=), sized for the player's language
+    changeFont(getFont());
+  }, []);
 
   useEffect(() => {
     // If a player tries to quit while playing, mark it as an attempt

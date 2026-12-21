@@ -33,14 +33,21 @@ export type LanguageCode =
 
 export type TranslationResource = Partial<Record<TranslationKeys, string>>;
 
-// Minigame terms (src/features/portal/minigame/i18n/dictionaryMinigame.json)
-// use project-agnostic keys; they are concatenated with the main dictionary
-// under the fixed "minigame." namespace so they never collide with game keys.
-// Only English source text exists, other languages fall back to "en".
-const withMinigameTerms = (terms: TranslationResource): TranslationResource => {
+type MinigameTerms = Partial<Record<keyof typeof MINIGAME_TERMS, string>>;
+
+// Minigame terms (src/features/portal/minigame/i18n) use project-agnostic
+// keys; they are concatenated with the main dictionary under the fixed
+// "minigame." namespace so they never collide with game keys.
+// English lives in dictionaryMinigame.json and each other language in its own
+// `<language>.json` next to it. `yarn translate` does not cover them; a term a
+// language lacks falls back to "en".
+const withMinigameTerms = (
+  terms: TranslationResource,
+  minigameTerms: MinigameTerms,
+): TranslationResource => {
   const translation: TranslationResource = { ...terms };
 
-  Object.entries(MINIGAME_TERMS).forEach(([key, value]) => {
+  Object.entries(minigameTerms).forEach(([key, value]) => {
     translation[`${MINIGAME_TRANSLATION_NAMESPACE}.${key}` as TranslationKeys] =
       value;
   });
@@ -126,26 +133,79 @@ export const LANGUAGE_DETAILS: Record<LanguageCode, LanguageDetails> = {
 export const resources: Partial<
   Record<LanguageCode, { translation: TranslationResource }>
 > = {
-  en: { translation: withMinigameTerms(ENGLISH_TERMS) },
+  en: { translation: withMinigameTerms(ENGLISH_TERMS, MINIGAME_TERMS) },
 };
 
 type LazyLanguageCode = Exclude<LanguageCode, "en">;
+
+const loadTerms = async (
+  terms: Promise<{ default: TranslationResource }>,
+  minigameTerms: Promise<{ default: MinigameTerms }>,
+): Promise<{ default: TranslationResource }> => {
+  const [game, minigame] = await Promise.all([terms, minigameTerms]);
+
+  return { default: withMinigameTerms(game.default, minigame.default) };
+};
 
 export const LANGUAGE_LOADERS: Record<
   LazyLanguageCode,
   () => Promise<{ default: TranslationResource }>
 > = {
-  de: () => import("./de.json"),
-  es: () => import("./es.json"),
-  fr: () => import("./fr.json"),
-  id: () => import("./id.json"),
-  it: () => import("./it.json"),
-  ja: () => import("./ja.json"),
-  "pt-BR": () => import("./pt-BR.json"),
-  ru: () => import("./ru.json"),
-  tr: () => import("./tr.json"),
-  vi: () => import("./vi.json"),
-  "zh-CN": () => import("./zh-CN.json"),
+  de: () =>
+    loadTerms(
+      import("./de.json"),
+      import("features/portal/minigame/i18n/de.json"),
+    ),
+  es: () =>
+    loadTerms(
+      import("./es.json"),
+      import("features/portal/minigame/i18n/es.json"),
+    ),
+  fr: () =>
+    loadTerms(
+      import("./fr.json"),
+      import("features/portal/minigame/i18n/fr.json"),
+    ),
+  id: () =>
+    loadTerms(
+      import("./id.json"),
+      import("features/portal/minigame/i18n/id.json"),
+    ),
+  it: () =>
+    loadTerms(
+      import("./it.json"),
+      import("features/portal/minigame/i18n/it.json"),
+    ),
+  ja: () =>
+    loadTerms(
+      import("./ja.json"),
+      import("features/portal/minigame/i18n/ja.json"),
+    ),
+  "pt-BR": () =>
+    loadTerms(
+      import("./pt-BR.json"),
+      import("features/portal/minigame/i18n/pt-BR.json"),
+    ),
+  ru: () =>
+    loadTerms(
+      import("./ru.json"),
+      import("features/portal/minigame/i18n/ru.json"),
+    ),
+  tr: () =>
+    loadTerms(
+      import("./tr.json"),
+      import("features/portal/minigame/i18n/tr.json"),
+    ),
+  vi: () =>
+    loadTerms(
+      import("./vi.json"),
+      import("features/portal/minigame/i18n/vi.json"),
+    ),
+  "zh-CN": () =>
+    loadTerms(
+      import("./zh-CN.json"),
+      import("features/portal/minigame/i18n/zh-CN.json"),
+    ),
 };
 
 export const isLanguageCode = (value: unknown): value is LanguageCode =>
