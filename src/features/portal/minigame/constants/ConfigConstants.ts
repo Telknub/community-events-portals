@@ -57,7 +57,7 @@ export const ATTEMPTS_PURCHASED_BY_MISTAKE: {
   // { id: {FarmId}, attempts: 1 },
   // { id: {FarmId}, attempts: "unlimited" },
   { id: 381, attempts: 1 },
-  { id: 8299507526165859, attempts: 1 },
+  { id: 8299507526165859, attempts: 2 },
   { id: 179672, attempts: 2 },
   { id: 6376551985291457, attempts: 1 },
   { id: 4853596029483864, attempts: 1 },
