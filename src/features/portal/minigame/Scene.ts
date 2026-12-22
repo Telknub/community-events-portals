@@ -19,6 +19,8 @@ import { interactableModalManager } from "./components/interactables/Interactabl
 import { SQUARE_WIDTH } from "features/game/lib/constants";
 import { SantaSleigh } from "./containers/SantaSleigh";
 import { Present } from "./containers/Presents";
+import type { Sound } from "features/world/lib/AudioController";
+import { getMusicMuted, subscribeMusicMuted } from "./lib/MusicSettings";
 
 export const NPCS: NPCBumpkin[] = [
   {
@@ -30,7 +32,7 @@ export const NPCS: NPCBumpkin[] = [
 ];
 
 export class Scene extends BaseScene {
-  private backgroundMusic!: Phaser.Sound.BaseSound;
+  private backgroundMusic!: Sound;
   private santaSleighs: SantaSleigh[] = [];
   private presents: Present[] = [];
   private catchEnabled = false;
@@ -208,10 +210,16 @@ export class Scene extends BaseScene {
     this.backgroundMusic = this.sound.add("backgroundMusic", {
       loop: true,
       volume: 0.1,
+      mute: getMusicMuted(),
     });
     this.backgroundMusic.play();
+    const unsubscribeMusic = subscribeMusicMuted(() =>
+      this.backgroundMusic.setMute(getMusicMuted()),
+    );
 
-    this.events.on("shutdown", () => {
+    this.events.once("destroy", unsubscribeMusic);
+    this.events.once("shutdown", () => {
+      unsubscribeMusic();
       this.backgroundMusic?.stop();
     });
 

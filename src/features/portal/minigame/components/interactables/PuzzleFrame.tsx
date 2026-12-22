@@ -230,11 +230,12 @@ export const PuzzleFrame: React.FC<FrameProps> = ({
 }) => {
   const { t } = useAppTranslation();
   return (
-    <div className="fixed top-0 left-0 w-full h-screen backdrop-blur-sm flex items-center justify-center flex-col gap-4">
-      <div className="relative w-full bottom-10 flex justify-center z-20">
+    // mt-auto / mb-auto centre the puzzle and, unlike justify-center, let short screens scroll to its top
+    <div className="fixed top-0 left-0 w-full h-screen backdrop-blur-sm flex items-center flex-col gap-4 overflow-y-auto overflow-x-hidden">
+      <div className="relative w-full bottom-10 flex justify-center z-20 mt-auto">
         <img className="absolute w-[6rem] md:w-[8rem]" src={bell} />
       </div>
-      <div className="flex flex-col items-center">
+      <div className="flex flex-col items-center mb-auto">
         <StatusBar
           seconds={seconds}
           difficulty={difficulty}

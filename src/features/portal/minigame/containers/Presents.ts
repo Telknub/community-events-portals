@@ -1,4 +1,5 @@
 import { SQUARE_WIDTH } from "features/game/lib/constants";
+import { getAudioMutedSetting } from "lib/utils/hooks/useIsAudioMuted";
 import type { Scene } from "../Scene";
 import { SLEIGH_PASS_START, type SantaSleigh } from "./SantaSleigh";
 import type { BumpkinContainer } from "../Core/BumpkinContainer";
@@ -190,7 +191,9 @@ export class Present extends Phaser.GameObjects.Sprite {
 
     if (this.hitsPlayer(player)) {
       this.fallTween?.stop();
-      this.scene.sound.play("giftCatch", { volume: 0.5 });
+      if (!getAudioMutedSetting()) {
+        this.scene.sound.play("giftCatch", { volume: 0.5 });
+      }
       this.scene.portalService?.send({ type: "GAIN_POINTS" });
       this.finish();
     }

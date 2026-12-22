@@ -341,12 +341,13 @@ export const JigsawPuzzle: React.FC<Props> = ({
         />
       )}
 
-      <div className="relative text-[#265c42] flex flex-col items-center justify-center w-full h-full">
-        <div className="relative w-full bottom-10 md:bottom-14 flex justify-center z-20">
+      {/* Scrolls here, not on the parent: the ghost tile is positioned against the parent */}
+      <div className="relative text-[#265c42] flex flex-col items-center w-full h-full overflow-y-auto overflow-x-hidden">
+        <div className="relative w-full bottom-10 md:bottom-14 flex justify-center z-20 mt-auto">
           <img className="absolute w-[6rem] md:w-[8rem] " src={bell} />
         </div>
 
-        <div className="flex flex-col items-center gap-5">
+        <div className="flex flex-col items-center gap-5 mb-auto">
           <div className="border-[1rem] md:border-[1.5rem] border-[#a22633] bg-[#a22633] rounded-t-[3rem]">
             <StatusBar
               seconds={seconds}
@@ -438,6 +439,8 @@ export const JigsawPuzzle: React.FC<Props> = ({
                             height: "100%",
                             ...getBackgroundStyle(tile.id),
                             cursor: tile.isFixed ? "default" : "grab",
+                            // dragging a piece must not scroll the screen
+                            touchAction: tile.isFixed ? "auto" : "none",
                             opacity: tile.isFixed ? 1 : 0.9,
                             filter: tile.isFixed ? "brightness(100%)" : "none",
                             // Hide the original element while touch dragging (optional, but ghost is there)
@@ -509,6 +512,8 @@ export const JigsawPuzzle: React.FC<Props> = ({
                         height: tileSize,
                         ...getBackgroundStyle(tile.id),
                         cursor: "grab",
+                        // sideways still scrolls the pool; up / down drags the piece
+                        touchAction: "pan-x",
                         boxShadow: "0 2px 5px rgba(0,0,0,0.2)",
                         borderRadius: "5px",
                         visibility:

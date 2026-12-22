@@ -43,7 +43,6 @@ export const RulesPanel: React.FC<Props> = ({
 
   return (
     <CloseButtonPanel
-      className="overflow-y-hidden"
       bumpkinParts={PANEL_NPC_WEARABLES}
       currentTab={tab}
       setCurrentTab={setTab}

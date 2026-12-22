@@ -184,8 +184,11 @@ export abstract class BaseScene extends Phaser.Scene {
     this.options = defaultedOptions;
   }
 
+  /** Sound effects are muted one by one: `sound.mute` would silence the music too */
+  protected areEffectsMuted = getAudioMutedSetting();
+
   private onAudioMuted = (event: CustomEvent) => {
-    this.sound.mute = event.detail;
+    this.areEffectsMuted = event.detail;
   };
 
   /**
@@ -301,8 +304,8 @@ export abstract class BaseScene extends Phaser.Scene {
 
       this.initializeShaders();
 
-      // set audio mute state and listen for changes
-      this.sound.mute = getAudioMutedSetting();
+      // set effects mute state and listen for changes
+      this.areEffectsMuted = getAudioMutedSetting();
       window.addEventListener(AUDIO_MUTED_EVENT as any, this.onAudioMuted);
 
       if (this.options.mmo.enabled) {
@@ -1102,7 +1105,9 @@ export abstract class BaseScene extends Phaser.Scene {
     }
 
     if (this.walkAudioController) {
-      this.walkAudioController.handleWalkSound(this.isMoving);
+      this.walkAudioController.handleWalkSound(
+        this.isMoving && !this.areEffectsMuted,
+      );
     } else {
       // eslint-disable-next-line no-console
       console.error("walkAudioController is undefined");

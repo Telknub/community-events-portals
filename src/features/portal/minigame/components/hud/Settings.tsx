@@ -1,4 +1,10 @@
-import React, { useContext, useEffect, useRef, useState } from "react";
+import React, {
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import settings from "assets/icons/settings.png";
 
@@ -14,7 +20,13 @@ import classNames from "classnames";
 import { isTouchDevice } from "features/world/lib/device";
 import sound_on from "assets/icons/sound_on.png";
 import sound_off from "assets/icons/sound_off.png";
+import music_note from "public/world/portal/images/music_note.webp";
 import { useIsAudioMuted } from "lib/utils/hooks/useIsAudioMuted";
+import {
+  getMusicMuted,
+  setMusicMuted,
+  subscribeMusicMuted,
+} from "../../lib/MusicSettings";
 
 const buttonWidth = PIXEL_SCALE * 22;
 const buttonHeight = PIXEL_SCALE * 23;
@@ -25,7 +37,9 @@ const _isJoystickActive = (state: PortalMachineState) =>
 export const Settings: React.FC = () => {
   const { portalService } = useContext(PortalContext);
 
+  // sound effects; the music has its own setting
   const { isAudioMuted, toggleAudioMuted } = useIsAudioMuted();
+  const isMusicMuted = useSyncExternalStore(subscribeMusicMuted, getMusicMuted);
 
   useEffect(() => {
     Howler.mute(isAudioMuted);
@@ -54,6 +68,7 @@ export const Settings: React.FC = () => {
 
   useEffect(() => {
     if (isJoystickActive) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setShowMoreButtons(false);
       cogRef.current?.blur();
     }
@@ -95,7 +110,7 @@ export const Settings: React.FC = () => {
     );
   };
 
-  const audioButton = (index: number) =>
+  const effectsButton = (index: number) =>
     settingButton(
       index,
       () => {
@@ -111,6 +126,39 @@ export const Settings: React.FC = () => {
           width: `${PIXEL_SCALE * 13}px`,
         }}
       />,
+    );
+
+  const musicButton = (index: number) =>
+    settingButton(
+      index,
+      () => {
+        button.play();
+        setMusicMuted(!isMusicMuted);
+      },
+      <>
+        <img
+          src={music_note}
+          className={classNames("absolute", {
+            "grayscale opacity-60": isMusicMuted,
+          })}
+          style={{
+            top: `${PIXEL_SCALE * 4}px`,
+            left: `${PIXEL_SCALE * 5}px`,
+            width: `${PIXEL_SCALE * 12}px`,
+          }}
+        />
+        {isMusicMuted && (
+          <img
+            src={SUNNYSIDE.icons.cancel}
+            className="absolute"
+            style={{
+              top: `${PIXEL_SCALE * 9}px`,
+              left: `${PIXEL_SCALE * 12}px`,
+              width: `${PIXEL_SCALE * 7}px`,
+            }}
+          />
+        )}
+      </>,
     );
 
   const gearButton = (index: number) =>
@@ -132,7 +180,7 @@ export const Settings: React.FC = () => {
     );
 
   // list of buttons to show in the HUD from right to left in order
-  const buttons = [gearButton, audioButton];
+  const buttons = [gearButton, effectsButton, musicButton];
 
   return (
     <div

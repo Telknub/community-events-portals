@@ -236,7 +236,7 @@ export const FreePlay: React.FC = () => {
 
   return (
     <div
-      className="flex items-center justify-center p-2"
+      className="flex p-2 overflow-y-auto overflow-x-hidden"
       style={{
         position: "fixed",
         inset: 0,
@@ -244,7 +244,8 @@ export const FreePlay: React.FC = () => {
         background: "rgba(0,0,0,0.45)",
       }}
     >
-      <div className="w-full max-w-md">
+      {/* m-auto centres it and, unlike justify-center, keeps the top reachable when it scrolls */}
+      <div className="w-full max-w-md m-auto">
         <Panel>
           <div className="flex flex-col gap-2 p-1">
             <div className="flex flex-row flex-wrap gap-1">

@@ -358,8 +358,8 @@ export const PipePuzzle: React.FC<Props> = ({
 
   return (
     <div className="fixed inset-0 bg-white-200 z-0 backdrop-blur-sm">
-      <div className="relative text-[#265c42] flex flex-col items-center justify-center w-full h-full">
-        <div>
+      <div className="relative text-[#265c42] flex flex-col items-center w-full h-full overflow-y-auto overflow-x-hidden">
+        <div className="my-auto">
           <div className="relative w-full bottom-8 md:bottom-12 flex justify-center z-20">
             <img className="absolute w-[6rem] md:w-[8rem] " src={bell} />
           </div>
@@ -521,7 +521,7 @@ export const PipePuzzle: React.FC<Props> = ({
                       objectFit: "contain",
                     }}
                   />
-                  Start
+                  {"Start"}
                 </div>
                 <div
                   style={{ display: "flex", alignItems: "center", gap: "5px" }}
@@ -535,7 +535,7 @@ export const PipePuzzle: React.FC<Props> = ({
                       objectFit: "contain",
                     }}
                   />
-                  End
+                  {"End"}
                 </div>
               </div>
             </div>

@@ -1,3 +1,5 @@
+import { getAudioMutedSetting } from "lib/utils/hooks/useIsAudioMuted";
+
 import clickSound from "public/world/portal/music/click.mp3";
 import winSound from "public/world/portal/music/win.mp3";
 import resetSound from "public/world/portal/music/reset.wav";
@@ -8,6 +10,7 @@ const createSound = (src: string, volume = 0.3) => {
   audio.volume = volume;
   return {
     play: () => {
+      if (getAudioMutedSetting()) return;
       audio.currentTime = 0; // ensures it starts from beginning
       audio.play();
     },
