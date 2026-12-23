@@ -61,11 +61,13 @@ export const ATTEMPTS_PURCHASED_BY_MISTAKE: {
   { id: 179672, attempts: 2 },
   { id: 6376551985291457, attempts: 1 },
   { id: 4853596029483864, attempts: 1 },
+  { id: 6301314910309109, attempts: 1 },
 ];
 
 // Banned players are hidden from the leaderboard
 export const BANNED_FARM_IDS: number[] = [
   // 12345, // FarmId
+  1868039189546931, 1972633659300319, 4822458212743812,
 ];
 
 // Panel
