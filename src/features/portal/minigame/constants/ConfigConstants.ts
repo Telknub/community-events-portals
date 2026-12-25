@@ -67,7 +67,7 @@ export const ATTEMPTS_PURCHASED_BY_MISTAKE: {
 // Banned players are hidden from the leaderboard
 export const BANNED_FARM_IDS: number[] = [
   // 12345, // FarmId
-  1868039189546931, 1972633659300319, 4822458212743812,
+  1868039189546931, 1972633659300319, 4822458212743812, 151476,
 ];
 
 // Panel
