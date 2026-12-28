@@ -62,6 +62,7 @@ export const ATTEMPTS_PURCHASED_BY_MISTAKE: {
   { id: 6376551985291457, attempts: 1 },
   { id: 4853596029483864, attempts: 1 },
   { id: 6301314910309109, attempts: 1 },
+  { id: 5047741665447228, attempts: 1 },
 ];
 
 // Banned players are hidden from the leaderboard
